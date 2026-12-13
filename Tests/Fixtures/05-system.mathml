@@ -1,0 +1,14 @@
+<math xmlns="http://www.w3.org/1998/Math/MathML" display="inline">
+  <mfenced open="{" close="" separators="">
+    <mtable columnalign="right center left">
+      <mtr>
+        <mtd><mrow><mi>F</mi><mo>−</mo><mi>T</mi></mrow></mtd><mtd><mo>=</mo></mtd>
+        <mtd><mrow><msub><mi>m</mi><mn>1</mn></msub><mi>a</mi></mrow></mtd>
+      </mtr>
+      <mtr>
+        <mtd><mrow><mi>T</mi><mo>−</mo><mi>f</mi></mrow></mtd><mtd><mo>=</mo></mtd>
+        <mtd><mrow><msub><mi>m</mi><mn>2</mn></msub><mi>a</mi></mrow></mtd>
+      </mtr>
+    </mtable>
+  </mfenced>
+</math>

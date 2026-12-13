@@ -1,0 +1,45 @@
+{
+  "enabled": true,
+  "hotkey": true,
+  "autoPaste": true,
+  "hideAfterCopy": false,
+  "format": "mt",
+  "size": 12,
+  "keys": {
+    "show": "Ctrl+Cmd+E",
+    "submit": "Cmd+Enter",
+    "frac": "Cmd+F",
+    "sub": "Cmd+L",
+    "sup": "Cmd+J",
+    "root": "Cmd+R",
+    "parens": "Cmd+9",
+    "vec": "Shift+Cmd+Y",
+    "cases": "Shift+Cmd+B",
+    "greek": "Cmd+G",
+    "textsub": "Shift+Cmd+L",
+    "roman": "Cmd+U"
+  },
+  "disabled": [],
+  "fonts": {
+    "variable": {
+      "family": "Times New Roman",
+      "italic": true
+    },
+    "velocity": {
+      "family": "Book Antiqua",
+      "italic": true
+    },
+    "chinese": {
+      "family": "SimSun",
+      "italic": false
+    },
+    "number": {
+      "family": "Times New Roman",
+      "italic": false
+    },
+    "unit": {
+      "family": "Times New Roman",
+      "italic": false
+    }
+  }
+}

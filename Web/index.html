@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self' file:; script-src 'self' file:; connect-src 'none'; style-src 'self' 'unsafe-inline' file:; font-src 'self' data: file:; img-src 'self' data: file:; media-src 'none'; object-src 'none'">
+<link rel="stylesheet" href="style.css">
+<script defer src="vendor/mathlive.min.js"></script>
+<script defer src="editor.js"></script>
+<title>物理公式</title>
+</head>
+<body>
+<header>
+  <div class="brand"><span class="mark">ƒ</span>物理公式</div>
+  <div id="seg" aria-label="输出格式"><button data-format="mt" title="嵌入可在 Windows MathType 7 中双击修改的对象">MathType 7</button><button data-format="word" title="在 Word 公式工具中直接修改">Word 原生</button></div>
+  <div class="grow"></div>
+  <button id="fonts" title="按物理量、速度、中文、数字和单位调整字体"><b>Aa</b> 字体</button>
+  <label class="size" title="选择与 Word 正文相同的字号"><select id="size" aria-label="插入字号"></select></label>
+  <button class="icon" id="settings" title="查看和修改快捷键" aria-label="快捷键设置"><svg viewBox="0 0 24 24"><rect x="2" y="5" width="20" height="14" rx="3"/><path d="M6 9h.2m3.8 0h.2m3.8 0h.2m3.8 0h.2M6 12h.2m3.8 0h.2m3.8 0h.2m3.8 0h.2M8 15h8"/></svg></button>
+  <button id="collapse" aria-label="折叠为置顶小条" title="折叠为可拖动的置顶小条"><svg viewBox="0 0 20 20"><path d="M4 5h12M5 14l5-5 5 5"/></svg>折叠</button>
+</header>
+<main>
+ <nav id="groups"></nav>
+ <div id="symbols"></div>
+ <section id="paper">
+  <div class="editbar"><span id="mode">数学</span><div class="grow"></div>
+  <button class="icon" id="undo" title="撤销 ⌘Z" aria-label="撤销"><svg viewBox="0 0 24 24"><path d="M8 4 3 9l5 5M3 9h11a6 6 0 0 1 0 12H9"/></svg></button>
+  <button class="icon" id="redo" title="重做 ⇧⌘Z" aria-label="重做"><svg viewBox="0 0 24 24"><path d="m16 4 5 5-5 5m5-5H10a6 6 0 0 0 0 12h5"/></svg></button>
+  <button class="icon" id="clear" title="清空公式" aria-label="清空"><svg viewBox="0 0 24 24"><path d="M3 6h18M9 3h6M5 6l1 15h12l1-15M10 10v7m4-7v7"/></svg></button>
+  </div>
+  <div id="mathArea"><math-field id="mf" math-virtual-keyboard-policy="manual" aria-label="公式编辑区"></math-field><div id="hint">输入公式，或将 Word 中的单个公式拖到这里</div></div>
+  <div id="dropHint" hidden>松开鼠标，读入一个公式</div>
+  <div id="supplement" hidden><label id="supLabel" for="plain">中文下标</label><input id="plain" autocomplete="off" placeholder="输入后按回车确认"><button id="confirm">确定</button><button id="cancel">取消</button></div>
+ </section>
+</main>
+<footer>
+  <span id="status" role="status"></span><div class="grow"></div>
+  <button id="import" title="在 Word 单击选中一个公式，按 ⌘C 后点这里。也可以在公式区按 ⌘V 或直接拖入。">从 Word 读入</button>
+  <button id="submit" class="primary"><span id="action">复制公式</span><kbd></kbd></button>
+</footer>
+<aside id="fontPanel" hidden>
+  <div class="prefHead"><h1>公式字体</h1><div class="grow"></div><button id="resetFonts">恢复默认字体</button><button id="cancelFonts">取消</button><button id="applyFonts" class="primary">应用</button></div>
+  <div id="preview"><button id="switchPreview" title="切换当前公式与示例"></button><svg id="sample" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="字体效果预览"></svg></div>
+  <div id="fontRows"></div>
+  <div id="fontHint">应用到当前公式和之后输入的公式。已粘贴的内容保持原样。</div>
+</aside>
+<aside id="prefs" hidden>
+ <div class="prefHead"><h1>快捷键与回填</h1><div class="grow"></div><button id="reset">恢复默认</button><button id="done" class="primary">完成</button></div>
+ <div id="switches">
+  <label><input type="checkbox" id="enabled">启用快捷键</label>
+  <label><input type="checkbox" id="hotkey">全局呼出</label>
+  <label><input type="checkbox" id="autoPaste">自动粘贴到 Word</label>
+  <label><input type="checkbox" id="hideAfterCopy">复制后隐藏</label>
+  <button id="access">辅助功能设置</button>
+ </div>
+ <div id="prefInfo" role="status"></div>
+ <div id="keyRows"></div>
+</aside>
+</body>
+</html>

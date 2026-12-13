@@ -1,0 +1,11 @@
+<math xmlns="http://www.w3.org/1998/Math/MathML" display="inline">
+  <mrow>
+    <mi mathvariant="italic">E</mi><mo>=</mo><mi mathvariant="italic">n</mi>
+    <mfenced open="(" close=")">
+      <mfrac>
+        <mrow><mi mathvariant="normal">Δ</mi><mi mathvariant="italic">Φ</mi></mrow>
+        <mrow><mi mathvariant="normal">Δ</mi><mi mathvariant="italic">t</mi></mrow>
+      </mfrac>
+    </mfenced>
+  </mrow>
+</math>
