@@ -42,14 +42,28 @@ struct ImportedEquation {
   static func read(_ pb: NSPasteboard, paste: Bool = false) throws -> ImportedEquation? {
     let types = Set(pb.types ?? [])
     let rich = types.contains(.rtf) ? pb.data(forType: .rtf) : nil
-    if let rich, let equation = try richText(rich) {
-      guard (pb.pasteboardItems?.count ?? 1) <= 1 else { throw multiple }
-      return equation
+    var failure: Error?
+    if let rich {
+      do {
+        if let equation = try richText(rich) {
+          guard (pb.pasteboardItems?.count ?? 1) <= 1 else { throw multiple }
+          return equation
+        }
+      } catch let issue as Issue where issue.description == multiple.description {
+        throw issue
+      } catch {
+        // Some Word versions offer a preview or a partial object alongside
+        // a full native stream. Only try other representations of this drop.
+        failure = error
+      }
     }
     for type in native where types.contains(type) {
       guard let data = pb.data(forType: type) else { continue }
-      let value = try data.first == 5 ? readMTEF(data) : readNative(data)
-      return ImportedEquation(value: value, source: "MathType")
+      guard (pb.pasteboardItems?.count ?? 1) <= 1 else { throw multiple }
+      do {
+        let value = try data.first == 5 ? readMTEF(data) : readNative(data)
+        return ImportedEquation(value: value, source: "MathType")
+      } catch { failure = failure ?? error }
     }
     for type in math + [.string, .html] where types.contains(type) {
       guard let s = pb.string(forType: type), s.utf8.count < 1_000_000,
@@ -61,9 +75,11 @@ struct ImportedEquation {
           of: #"<math(?=[\s>])"#, options: .regularExpression,
           range: start.upperBound..<s.endIndex) == nil
       else { throw multiple }
+      guard (pb.pasteboardItems?.count ?? 1) <= 1 else { throw multiple }
       let xml = String(s[start.lowerBound..<end.upperBound])
       return try ImportedEquation(value: editableMath(xml), source: "MathML")
     }
+    if let failure { throw failure }
     if types.contains(.rtf) && rich == nil { throw unavailable }
     if !types.isDisjoint(with: pictures) || rich?.range(of: Data("\\pict".utf8)) != nil {
       throw preview
@@ -77,6 +93,7 @@ struct ImportedEquation {
 // A move operation could delete the Word selection, so only negotiate copies.
 final class EquationView: WKWebView {
   var allowDrop: () -> Bool = { false }
+  var dropHint: (String) -> Void = { _ in }
   var highlight: (Bool) -> Void = { _ in }
   var receive: (NSPasteboard) -> Bool = { _ in false }
   private var tracking = false
@@ -90,7 +107,13 @@ final class EquationView: WKWebView {
     allowDrop() && ImportedEquation.accepts(sender)
   }
   override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
-    draggingUpdated(sender)
+    if sender.draggingSource == nil {
+      if !allowDrop() { dropHint("请先完成文字输入或关闭设置，再拖入公式") }
+      else if !sender.draggingSourceOperationMask.contains(.copy) {
+        dropHint("本次拖动不允许复制。请在 Word 按 ⌘C，再点「从 Word 读入」")
+      }
+    }
+    return draggingUpdated(sender)
   }
   override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation {
     track(accepts(sender))

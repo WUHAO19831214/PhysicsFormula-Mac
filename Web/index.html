@@ -14,13 +14,22 @@
   <div class="brand"><span class="mark">ƒ</span>物理公式</div>
   <div id="seg" aria-label="输出格式"><button data-format="mt" title="嵌入可在 Windows MathType 7 中双击修改的对象">MathType 7</button><button data-format="word" title="在 Word 公式工具中直接修改">Word 原生</button></div>
   <div class="grow"></div>
-  <button id="fonts" title="按物理量、速度、中文、数字和单位调整字体"><b>Aa</b> 字体</button>
-  <label class="size" title="选择与 Word 正文相同的字号"><select id="size" aria-label="插入字号"></select></label>
+  <select id="fonts" title="选中字符后更改字体，或打开默认字体设置" aria-label="选区字体"></select>
+  <label class="size" title="整条公式的插入字号，建议与 Word 正文一致"><select id="size" aria-label="插入字号"></select></label>
   <button class="icon" id="settings" title="查看和修改快捷键" aria-label="快捷键设置"><svg viewBox="0 0 24 24"><rect x="2" y="5" width="20" height="14" rx="3"/><path d="M6 9h.2m3.8 0h.2m3.8 0h.2m3.8 0h.2M6 12h.2m3.8 0h.2m3.8 0h.2m3.8 0h.2M8 15h8"/></svg></button>
   <button id="collapse" aria-label="折叠为置顶小条" title="折叠为可拖动的置顶小条"><svg viewBox="0 0 20 20"><path d="M4 5h12M5 14l5-5 5 5"/></svg>折叠</button>
 </header>
 <main>
- <nav id="groups"></nav>
+ <div class="ribbon">
+  <nav id="groups"></nav>
+  <div id="format" role="group" aria-label="选区格式">
+   <button id="bold" aria-pressed="false" aria-label="加粗" title="选中字符加粗"><b>B</b></button>
+   <button id="italic" aria-pressed="false" aria-label="斜体" title="选中字符切换正斜体"><i>I</i></button>
+   <button id="lower" aria-label="下标" title="下标 · 选中内容转为下标，无选区时插入槽位">x<sub>2</sub></button>
+   <button id="raise" aria-label="上标" title="上标 · 选中内容转为上标，无选区时插入槽位">x<sup>2</sup></button>
+   <button id="autoStyle" aria-label="清除选区格式" title="清除选区格式，恢复自动字体"><svg viewBox="0 0 24 24"><path d="m4 16 9-12 7 5-9 11H9zM8 11l7 5M10 20h10"/></svg></button>
+  </div>
+ </div>
  <div id="symbols"></div>
  <section id="paper">
   <div class="editbar"><span id="mode">数学</span><div class="grow"></div>
@@ -39,13 +48,13 @@
   <button id="submit" class="primary"><span id="action">复制公式</span><kbd></kbd></button>
 </footer>
 <aside id="fontPanel" hidden>
-  <div class="prefHead"><h1>公式字体</h1><div class="grow"></div><button id="resetFonts">恢复默认字体</button><button id="cancelFonts">取消</button><button id="applyFonts" class="primary">应用</button></div>
+  <div class="prefHead"><h1>默认字体设置</h1><div class="grow"></div><button id="resetFonts">恢复初始值</button><button id="cancelFonts">取消</button><button id="applyFonts" class="primary">应用</button></div>
   <div id="preview"><button id="switchPreview" title="切换当前公式与示例"></button><svg id="sample" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="字体效果预览"></svg></div>
   <div id="fontRows"></div>
-  <div id="fontHint">应用到当前公式和之后输入的公式。已粘贴的内容保持原样。</div>
+  <div id="fontHint">默认字体用于未单独设置格式的字符。</div>
 </aside>
 <aside id="prefs" hidden>
- <div class="prefHead"><h1>快捷键与回填</h1><div class="grow"></div><button id="reset">恢复默认</button><button id="done" class="primary">完成</button></div>
+ <div class="prefHead"><h1>快捷键与回填</h1><div class="grow"></div><button id="defaultFonts">默认字体设置…</button><button id="reset">恢复默认</button><button id="done" class="primary">完成</button></div>
  <div id="switches">
   <label><input type="checkbox" id="enabled">启用快捷键</label>
   <label><input type="checkbox" id="hotkey">全局呼出</label>

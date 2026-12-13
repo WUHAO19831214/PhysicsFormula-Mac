@@ -93,6 +93,19 @@ conflict.keys["vec"] = "Cmd+Q"
 precondition((try? conflict.validate(defaults)) == nil)
 print("Font & shortcut checks passed")
 
+// Unattached or incomplete scripts and fractions still need user input.
+for (broken, hint) in [
+  ("<msub><mi>x</mi></msub>", "下标"),
+  ("<msup><mi>x</mi></msup>", "上标"),
+  ("<msubsup><mi>x</mi><mn>1</mn></msubsup>", "上下标"),
+  ("<mfrac><mi>x</mi></mfrac>", "分子"),
+] {
+  do {
+    _ = try Formula.read("<math>" + broken + "</math>")
+    preconditionFailure("Accepted incomplete input: " + broken)
+  } catch let issue as Issue { precondition(issue.description.contains(hint)) }
+}
+
 func inputTests() throws {
   var objects = [Data]()
   for n in 1...6 {
@@ -143,3 +156,41 @@ if let path = ProcessInfo.processInfo.environment["WORD_SAMPLES"] {
     }
   }
 }
+
+// Word may allocate a preview between sectors of the root mini stream.
+// Move its second sector to the end, then exercise corrupt/cyclic variants.
+func fragmentedObject() throws {
+  let expr = try Formula.read("<math><mi>" + String(repeating: "NBIL", count: 9) + "</mi></math>")
+  let native = try expr.native(12)
+  var file = try storage(native)
+  func u32(_ pos: Int) -> Int { (0..<4).reduce(0) { $0 + (Int(file[pos + $1]) << (8 * $1)) } }
+  let fat = 512 * (1 + u32(76)), newID = file.count / 512 - 1
+  let next = u32(fat + 4)
+  precondition(u32(fat) == 1)
+  file += Array(file[1024..<1536])
+  file.replaceSubrange(1024..<1536, with: zeros(512))
+  file.replaceSubrange(fat..<(fat + 8), with: ints(newID, -2))
+  file.replaceSubrange((fat + 4 * newID)..<(fat + 4 * newID + 4), with: word32(next))
+  let recovered = try readNative(Data(file))
+  precondition(recovered == String(repeating: "NBIL", count: 9))
+  for bad in [0, 999999, -2] {
+    var broken = file
+    broken.replaceSubrange(fat..<(fat + 4), with: word32(bad))
+    precondition((try? readNative(Data(broken))) == nil)
+  }
+  let miniFat = 512 * (1 + u32(60))
+  file.replaceSubrange((miniFat + 16)..<(miniFat + 20), with: word32(4))
+  precondition((try? readNative(Data(file))) == nil)
+  print("Fragmented storage and invalid chains passed")
+}
+try fragmentedObject()
+
+let single = try Formula.read(#"<math><mi>Δ</mi><mi data-phys="7">Φ</mi><mi>Φ</mi></math>"#)
+let styledData = try Data(single.native(12))
+precondition(styledData.range(of: Data([8, 5, 3, 10, 1, 0])) != nil)
+precondition(styledData.range(of: Data(mchar("Φ", -1))) != nil)
+precondition(styledData.range(of: Data(mchar("Φ", 5, 70))) != nil)
+let styledRTF = try exportRTF(single, size: 12, classic: false)
+precondition(String(decoding: styledRTF, as: UTF8.self).contains(#"\f8\b1\i1\noproof {\mr\mnor \u934?"#))
+precondition((try? Formula.read(#"<math><mi data-phys="99">x</mi></math>"#)) == nil)
+print("Explicit font records and run isolation passed")

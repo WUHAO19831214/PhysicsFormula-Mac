@@ -4,14 +4,16 @@
 
 在 Mac 上编写中文物理讲义、试卷和教案时，用悬浮窗输入公式，再贴进 Microsoft Word。可选择 **Word 原生公式**，或生成方便 Windows 同事用 **经典 MathType 7** 继续编辑的嵌入对象。Mac 端无需安装 MathType。
 
-**[下载 v0.2.0 · Apple Silicon](https://github.com/WUHAO19831214/PhysicsFormula-Mac/releases/download/v0.2.0/PhysicsFormula-Mac-v0.2.0-arm64.zip)**　·　[版本与校验文件](https://github.com/WUHAO19831214/PhysicsFormula-Mac/releases/tag/v0.2.0)　·　[源码构建](#从源码构建)　·　[反馈问题](https://github.com/WUHAO19831214/PhysicsFormula-Mac/issues)
+v0.3.0 新增选区字体工具栏，修复了从 Word 读回部分长公式时的解析问题。
+
+**[下载 v0.3.0 · Apple Silicon](https://github.com/WUHAO19831214/PhysicsFormula-Mac/releases/download/v0.3.0/PhysicsFormula-Mac-v0.3.0-arm64.dmg)**　·　[版本与校验文件](https://github.com/WUHAO19831214/PhysicsFormula-Mac/releases/tag/v0.3.0)　·　[源码构建](#从源码构建)　·　[反馈问题](https://github.com/WUHAO19831214/PhysicsFormula-Mac/issues)
 
 <img src="docs/images/editor.png" width="678" alt="主编辑区展示速度公式，顶部有输出格式、字体、字号、快捷键和折叠按钮">
 
 ## 安装
 
 1. 确认 Mac 使用 Apple 芯片，系统为 macOS 13 或更高版本。要按本文操作，请使用桌面版 Microsoft Word。应用使用本机字体，建议先安装 Word。
-2. 从上方链接下载以 **arm64.zip** 结尾的应用包，解压后把 **物理公式.app** 拖进“应用程序”。如已运行旧版，先在菜单栏 **ƒx → 退出物理公式**，再替换。
+2. 下载并打开 DMG，将 **物理公式.app** 拖到右侧的“应用程序”。如已运行旧版，先在菜单栏选择 **ƒx → 退出物理公式**，再替换。
 3. 双击启动。屏幕顶部会出现 **ƒx** 菜单，程序常驻菜单栏。菜单内可查看版本、打开字体和快捷键设置或退出。正常使用无需安装开发工具。
 4. 首次使用建议先试手动粘贴。只有需要自动回填时才考虑授予辅助功能权限。
 
@@ -20,10 +22,10 @@
 <details>
 <summary>可选步骤 · 检查下载文件的 SHA-256</summary>
 
-把发行页上的 ZIP 和对应的 .sha256 文件下载到同一目录，在该目录运行以下命令。结果应显示 OK。校验值用来核对下载内容，不能代替开发者签名。
+把发行页上的 DMG 和对应的 .sha256 文件下载到同一目录，在该目录运行以下命令。结果应显示 OK。校验值用来核对下载内容，不能代替开发者签名。
 
 ```sh
-shasum -a 256 -c PhysicsFormula-Mac-v0.2.0-arm64.zip.sha256
+shasum -a 256 -c PhysicsFormula-Mac-v0.3.0-arm64.dmg.sha256
 ```
 </details>
 
@@ -50,14 +52,20 @@ shasum -a 256 -c PhysicsFormula-Mac-v0.2.0-arm64.zip.sha256
 在 Word 单击选中整个对象，按 **⌘C**。切到编辑区按 **⌘V** 或点 **从 Word 读入**。修改后确认顶部输出格式，重新选中 Word 中要替换的对象并粘贴。读入会替换编辑区的内容，按 **⌘Z** 可撤销。文档在粘贴前保持原样。
 
 - 支持本工具生成的 MathType 对象、部分其他 MTEF 5 对象、常见 Word 原生结构和简单 MathML。图片缺少公式结构，无法读回。多选、特殊模板或经其他程序改写的对象也可能无法识别。
-- 可尝试拖到编辑区或折叠小条。仅在出现读入提示时松手，只接收复制型拖放。不同 Word 版本的实际拖放兼容性尚未确认，建议优先使用复制读入。
+- 单击公式选中整个对象，再从边框内拖到编辑区或折叠小条。出现读入提示后松手。只接受复制型拖放。若 Word 没有提供拖放数据，用 **⌘C → 从 Word 读入**。v0.3.0 支持 Word 将长公式分散存储的情况。
 - 应用没有接管 Mac Word 的双击操作。关于平台差异可参考 [Wiris 的 MathType 7 兼容说明](https://docs.wiris.com/en_US/mathtype-7/mathtype-7-overview)。
 
 ## 字体、单位和分式
 
-点击顶部 **Aa 字体** 或 **ƒx → Aa 字体设置**。点击“当前 ⇄ 示例”比较两条公式的字形，点“应用”保存。设置影响当前和后续输出，已贴入文档的公式保持原样。
+选中一个或多个字母、数字、汉字，在字号左边选择字体。下排 **B** 切换加粗，**I** 切换正斜体，橡皮擦恢复自动格式。字号仍控制整条公式。下图只把分子里的 Φ 设成了 Book Antiqua 粗斜体。
 
-<img src="docs/images/fonts.png" width="610" alt="五类字体设置与速度公式字形预览">
+<img src="docs/images/selection.png" width="678" alt="选区字体下拉框和加粗、斜体、上下标与恢复自动格式按钮">
+
+选中 v0 中的 0，按 **x₂** 转成下标。选中 t2 中的 2，按 **x²** 转成上标。光标放在底数后按这两个按钮会插入空槽。
+
+在字体下拉框底部、键盘设置页或 **ƒx** 菜单中选择 **默认字体设置**，修改五类默认字体。点击“当前 ⇄ 示例”比较两条公式的字形，点“应用”保存。默认规则不会覆盖手动指定的字符。已插入文档的公式保持原样。
+
+<img src="docs/images/fonts.png" width="610" alt="五类默认字体设置与当前公式字形预览">
 
 | 内容 | 默认字形 |
 | --- | --- |
@@ -101,7 +109,7 @@ shasum -a 256 -c PhysicsFormula-Mac-v0.2.0-arm64.zip.sha256
 ## 常见问题
 
 - **看不到窗口**　先找菜单栏的 ƒx 或绿色小条。若同时启动了两份程序，请退出旧版以免全局快捷键被占用。
-- **缺少字体**　检查 Word 和本机字体，在 Aa 字体中选择可用字体。应用不会安装或附带 Microsoft 字体。编辑区与 Word 可能使用不同的中文回退字体。
+- **缺少字体**　检查 Word 和本机字体，在“默认字体设置”中选择可用字体。应用不会安装或附带 Microsoft 字体。编辑区与 Word 可能使用不同的中文回退字体。
 - **想转换整份旧讲义**　目前支持单个公式读入和重新输出。整篇批量转换、可配置的物理公式库、单位栏、历史与收藏尚未提供。
 - **报告问题**　请提供 macOS 与 Word 版本、输出模式和可复现的简单公式。请勿上传含有学生信息的文档或截图。
 

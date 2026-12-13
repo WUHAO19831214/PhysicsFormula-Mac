@@ -41,14 +41,22 @@ func mchar(_ str: String, _ face: Int, _ opt: UInt8? = nil) -> Bytes {
 }
 
 extension Formula {
-  func mtef(_ level: Int = 0) throws -> Bytes {
+  func mtef() throws -> Bytes {
+    var styles = [InlineStyle]()
+    return try mtef(0, &styles)
+  }
+  func mtef(_ level: Int, _ styles: inout [InlineStyle]) throws -> Bytes {
     let size = UInt8(10 + min(level, 2))
     func slot(_ node: Formula?, _ step: Int = 0) throws -> Bytes {
       guard let node else { return [1, 1] }
-      return [1, 0] + (try node.mtef(level + step)) + [0]
+      return [1, 0] + (try node.mtef(level + step, &styles)) + [0]
     }
     switch self {
-    case .token(let s, let face):
+    case .token(let s, let face, let local):
+      if let local {
+        if !styles.contains(local) { styles.append(local) }
+        return mchar(s, -1 - styles.firstIndex(of: local)!)
+      }
       if face == .variable && s == "v" { return mchar(s, 9) }
       var v: UInt8?
       if face == .capital || face == .greek { v = greekMap[s] }
@@ -58,7 +66,7 @@ extension Formula {
         if "()[]{}.,:;".contains(s) { return mchar(s, 2) }
       }
       return mchar(s, face.rawValue, v)
-    case .row(let list): return try list.flatMap { try $0.mtef(level) }
+    case .row(let list): return try list.flatMap { try $0.mtef(level, &styles) }
     case .fraction(let a, let b): return try [3, 0, 11, 0, 0] + slot(a) + slot(b) + [0]
     case .vector(let x): return try [3, 0, 31, 2, 0] + slot(x) + mchar("\u{20d7}", 22) + [0]
     case .radical(let x, let n):
@@ -69,7 +77,7 @@ extension Formula {
       return bytes + [0, size]
     case .script(let x, let sub, let sup):
       let selector: UInt8 = sub == nil ? 28 : sup == nil ? 27 : 29
-      var bytes = try x.mtef(level)
+      var bytes = try x.mtef(level, &styles)
       bytes += [3, 0, selector, 0, 0, min(12, size + 1)]
       if selector == 29 { bytes += [1, 1] }
       bytes += try slot(sub, 1)
@@ -100,7 +108,8 @@ extension Formula {
     pref += [1, 19]
     pref += z("WinAllBasicCodePages")
     try fonts.validate()
-    let content = try mtef()
+    var styles = [InlineStyle]()
+    let content = try mtef(0, &styles)
     let velocityUsed = Data(content).range(of: Data(mchar("v", 9))) != nil
     // Slots 3, 8, 9 and 12 are Variable, Number, User 1 and Far East text.
     // Keep the verified four-font prefix when a velocity override isn't needed.
@@ -113,6 +122,7 @@ extension Formula {
     let numbers = index(fonts.number)
     let units = index(fonts.unit)
     let velocity: Bytes = velocityUsed ? index(fonts.velocity) : [0]
+    let explicit: [Bytes] = styles.map { [8, index($0.letter)[0], UInt8($0.id & 3)] }
     for (i, font) in families.enumerated() {
       let n = i == 1 ? 3 : i == 2 ? 4 : 5
       pref += [17, UInt8(n)]
@@ -128,6 +138,7 @@ extension Formula {
     pref += units + units + variable
     pref += [2, 2, 2, 0, 2, 0, 1, 1]
     pref += numbers + velocity + [0, 3, 0, 4, 0]
+    for record in explicit { pref += record }
     pref += [10, 1, 0]
     pref += content
     pref += [0, 0]

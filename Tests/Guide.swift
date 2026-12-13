@@ -20,6 +20,13 @@ func guideScreenshots(_ web: EquationView) {
   }
   let examples = [
     ("editor", #"mf.setValue('v_{\\text{甲}}=v_0+at'); mf.position=mf.lastOffset; refresh()"#),
+    ("selection", #"""
+      mf.setValue('F_{\\text{安}}=NBIL=NB\\frac{E}{R}L=NB\\frac{\\Delta\\Phi}{\\Delta t}L');
+      for(let j=1;j<=mf.lastOffset;j++){
+        if(mf._mathfield.model.at(j).value==='Φ'){mf.selection={ranges:[[j-1,j]]};break}
+      }
+      $('fonts').value='Book Antiqua';$('fonts').onchange();$('bold').click();$('italic').click();
+      """#),
     ("fonts", "openFonts()"),
     ("shortcuts", "closeFonts(false);openPrefs()"),
     (

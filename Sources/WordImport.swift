@@ -29,13 +29,17 @@ func readWord(_ data: Data, at start: Int) throws -> String {
       parser.fonts[n] = charset
     }
   }
+  // Our RTF reserves 7... for explicit runs. Require the complete signature
+  // before interpreting indices: Word can freely renumber its own font table.
+  parser.hasInlineTable = header.contains(FontProfile.inlineTable)
   let root = try parser.group(0, Style(charset: header.contains("\\ansicpg936") ? 134 : 0))
   return try editableMath("<math>" + root.xml() + "</math>")
 }
 
 private struct Style {
   var charset: Int
-  var italic = false
+  var italic = false, bold = false
+  var family: String?
   var fallback = 1
   var encoding: String.Encoding? {
     switch charset {
@@ -50,6 +54,7 @@ private struct Style {
 private struct Group {
   var name = "", text = ""
   var normal = false
+  var local: InlineStyle?
   var children: [Group] = []
   func child(_ name: String) -> Group? { children.first { $0.name == name } }
   func xml() throws -> String {
@@ -66,7 +71,8 @@ private struct Group {
     case "mr":
       guard children.isEmpty else { throw unsupported }
       let tag = normal ? "mtext" : "mi"
-      return "<" + tag + ">" + escaped(text) + "</" + tag + ">"
+      let attr = local.map { " data-phys=\"\($0.id)\"" } ?? ""
+      return "<" + tag + attr + ">" + escaped(text) + "</" + tag + ">"
     case "mf": return try "<mfrac>" + slot("mnum") + slot("mden") + "</mfrac>"
     case "msSup", "msSub", "msSubSup":
       let tag = ["msSup": "msup", "msSub": "msub", "msSubSup": "msubsup"][name]!
@@ -102,7 +108,8 @@ private struct Group {
       if !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
         guard name.isEmpty, children.isEmpty else { throw unsupported }
         let tag = normal ? "mtext" : "mi"
-        return "<" + tag + ">" + escaped(text) + "</" + tag + ">"
+        let attr = local.map { " data-phys=\"\($0.id)\"" } ?? ""
+      return "<" + tag + attr + ">" + escaped(text) + "</" + tag + ">"
       }
       return try children.map { try $0.xml() }.joined()
     default: throw unsupported
@@ -116,6 +123,7 @@ private struct WordMath {
   let bytes: Bytes
   var index = 0, count = 0
   var fonts: [Int: Int] = [:]
+  var hasInlineTable = false
   var peek: UInt8 { index < bytes.count ? bytes[index] : 0 }
   mutating func group(_ depth: Int, _ inherited: Style) throws -> Group {
     count += 1
@@ -181,7 +189,15 @@ private struct WordMath {
         if peek == 32 { index += 1 }
         if g.name.isEmpty, key.hasPrefix("m") { g.name = key }
         switch key {
-        case "f": style.charset = fonts[n] ?? inherited.charset
+        case "f":
+          style.charset = fonts[n] ?? inherited.charset
+          style.family = hasInlineTable && InlineStyle.families.indices.contains(n - 7)
+            ? InlineStyle.families[n - 7] : nil
+        case "b": style.bold = n != 0
+        case "mr":
+          if let family = style.family {
+            g.local = InlineStyle(family: family, flags: (style.bold ? 1 : 0) + (style.italic ? 2 : 0))
+          }
         case "i": style.italic = n != 0
         case "mnor": g.normal = !style.italic
         case "msty": g.normal = n < 2

@@ -15,7 +15,7 @@ enum Face: Int {
 }
 
 indirect enum Formula {
-  case token(String, Face)
+  case token(String, Face, InlineStyle? = nil)
   case row([Formula])
   case fraction(Formula, Formula)
   case script(Formula, Formula?, Formula?)
@@ -39,7 +39,16 @@ indirect enum Formula {
       let variant = e.attribute(forName: "mathvariant")?.stringValue
       let upright = normal || variant == "normal" || tag == "mtext"
       func sub(_ i: Int) throws -> Formula {
-        guard nodes.indices.contains(i) else { throw Issue("请填完整公式槽位") }
+        guard nodes.indices.contains(i) else {
+          switch tag {
+          case "msub": throw Issue("下标缺少内容或对应的底数，请检查下标位置")
+          case "msup": throw Issue("上标缺少内容或对应的底数，请检查上标位置")
+          case "msubsup": throw Issue("请检查上下标中的底数、下标和上标")
+          case "mfrac": throw Issue("请检查分式的分子和分母")
+          case "mroot": throw Issue("请检查根指数和被开方数")
+          default: throw Issue("请填完整公式槽位")
+          }
+        }
         return try parse(nodes[i], depth + 1, upright)
       }
       func build(_ x: [Formula]) throws -> Formula {
@@ -52,11 +61,11 @@ indirect enum Formula {
           if case .row(let a) = $0 { return !a.isEmpty }
           return true
         }
-        if children.count > 1, case .token(let l, _) = children[0] {
+        if children.count > 1, case .token(let l, _, _) = children[0] {
           if l == "{", children.count == 2, case .matrix = children[1] {
             return .fence(l, children[1], "")
           }
-          if children.count >= 3, case .token(let r, _) = children.last!,
+          if children.count >= 3, case .token(let r, _, _) = children.last!,
             ["(": ")", "[": "]", "{": "}", "|": "|"][l] == r
           {
             return .fence(l, try build(Array(children.dropFirst().dropLast())), r)
@@ -64,6 +73,11 @@ indirect enum Formula {
         }
         return try build(children)
       case "mi", "mn", "mo", "mtext", "ms":
+        let local: InlineStyle?
+        if let raw = e.attribute(forName: "data-phys")?.stringValue {
+          guard let code = Int(raw), let style = InlineStyle(code) else { throw Issue("选区字体无效") }
+          local = style
+        } else { local = nil }
         var chars = [Formula]()
         for c in (e.stringValue ?? "").unicodeScalars {
           let n = c.value
@@ -99,7 +113,7 @@ indirect enum Formula {
           } else {
             face = .variable
           }
-          chars.append(.token(s, face))
+          chars.append(.token(s, face, local))
         }
         return chars.count == 1 ? chars[0] : .row(chars)
       case "mspace": return .token("\u{2009}", .space)
@@ -132,7 +146,7 @@ indirect enum Formula {
         // An explicit equation column keeps '=' aligned in both programs.
         if rows[0].count == 2
           && rows.allSatisfy({
-            if case .row(let a) = $0[1], a.count > 1, case .token("=", _) = a[0] { return true }
+            if case .row(let a) = $0[1], a.count > 1, case .token("=", _, _) = a[0] { return true }
             return false
           })
         {
@@ -153,8 +167,11 @@ indirect enum Formula {
   func word(_ fonts: FontProfile) -> String {
     let ctrl = #"{\mctrlPr\f1 }"#
     switch self {
-    case .token(let s, let f):
+    case .token(let s, let f, let style):
       let t = rtfText(s)
+      if let style {
+        return #"{\f\#(7 + style.id / 4)\b\#(style.bold ? 1 : 0)\i\#(style.letter.italic ? 1 : 0)\noproof {\mr\mnor \#(t)}}"#
+      }
       if f == .symbol { return #"{\f1\i {\mr\mscr0\msty2 \#(t)}}"# }
       return
         #"{\f\#(fonts.index(s,f))\i\#(fonts.style(s,f).italic ? 1 : 0)\noproof {\mr\mnor \#(t)}}"#
@@ -189,7 +206,11 @@ func rtfText(_ value: String) -> String {
   }.joined()
 }
 func rtf(_ contents: String, _ size: Int, _ fonts: FontProfile = FontProfile()) -> Data {
-  Data(
-    (#"{\rtf1\ansi\ansicpg1252\deff0\uc1{\fonttbl\#(fonts.table)}\pard\plain\fs"#
+  // Only an explicit run requests the extra font records.
+  let inline = contents.hasPrefix(#"{\mmath"#)
+    && (contents.contains(#"\b0\i"#) || contents.contains(#"\b1\i"#))
+  let table = fonts.table + (inline ? FontProfile.inlineTable : "")
+  return Data(
+    (#"{\rtf1\ansi\ansicpg1252\deff0\uc1{\fonttbl\#(table)}\pard\plain\fs"#
       + "\(size*2) " + contents + "}").utf8)
 }

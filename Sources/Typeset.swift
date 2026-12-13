@@ -32,10 +32,18 @@ final class Typesetter {
   let fonts: FontProfile
   init(_ fonts: FontProfile = FontProfile()) { self.fonts = fonts }
   private var cache = [String: Box]()
-  func glyph(_ s: String, _ face: Face) throws -> Box {
+  func glyph(_ s: String, _ face: Face, _ local: InlineStyle? = nil) throws -> Box {
     if face == .space { return Box(width: 0.175) }
-    var font = try FontLibrary.required(fonts.style(s, face))
-    let key = (CTFontCopyPostScriptName(font) as String) + s
+    let style = local?.letter ?? fonts.style(s, face)
+    let bold = local?.bold == true
+    let east = FontLibrary.east.contains(style.family)
+    var font: CTFont
+    if !east, let exact = FontLibrary.font(style, bold: bold) {
+      font = exact
+    } else {
+      font = try FontLibrary.required(LetterStyle(style.family, east ? false : style.italic))
+    }
+    let key = (CTFontCopyPostScriptName(font) as String) + s + String(local?.id ?? -1)
     if let g = cache[key] { return g }
     var code = s.utf16.first ?? 0
     var id = CGGlyph(0)
@@ -49,7 +57,11 @@ final class Typesetter {
     }
     var advance = CGSize.zero
     CTFontGetAdvancesForGlyphs(font, .horizontal, &id, &advance, 1)
-    let bounds = path.boundingBoxOfPath
+    let traits = CTFontGetSymbolicTraits(font)
+    var shear = CGAffineTransform(a: 1, b: 0, c: 0.21, d: 1, tx: 0, ty: 0)
+    let outline = local != nil && style.italic && !traits.contains(.italicTrait)
+      ? (path.copy(using: &shear) ?? path) : path
+    let bounds = outline.boundingBoxOfPath
     var box = Box(
       width: advance.width / 100, top: -bounds.maxY / 100, bottom: max(0, -bounds.minY / 100))
     var contours = Shape()
@@ -63,7 +75,7 @@ final class Typesetter {
       if points.count > 2 { contours.append(points) }
       points = []
     }
-    path.applyWithBlock { ptr in
+    outline.applyWithBlock { ptr in
       let element = ptr.pointee
       let a = element.points
       switch element.type {
@@ -92,6 +104,10 @@ final class Typesetter {
     }
     close()
     box.paths = [contours]
+    if bold && !traits.contains(.boldTrait) {
+      box.paths.append(contours.map { $0.map { CGPoint(x: $0.x + 0.02, y: $0.y) } })
+      box.width += 0.02
+    }
     if cache.count < 400 { cache[key] = box }
     return box
   }
@@ -99,20 +115,20 @@ final class Typesetter {
     var b = Box()
     func draw(_ part: Formula) throws -> Box { try layout(part, depth + 1) }
     switch formula {
-    case .token(let s, let style):
-      var g = try glyph(s, style)
+    case .token(let s, let style, let local):
+      var g = try glyph(s, style, local)
       if style == .symbol && "=+−±×÷≤≥≠≈⋅∝∈⇔→⇒∥⊥".contains(s) {
         let pad: CGFloat = "=≤≥≠≈".contains(s) ? 0.17 : 0.115
         b.add(g, pad)
         b.width += pad
       } else {
-        if fonts.style(s, style).italic { g.width += 0.018 }
+        if (local?.letter ?? fonts.style(s, style)).italic { g.width += 0.018 }
         return g
       }
     case .row(let group):
       for (i, child) in group.enumerated() {
         let box = try draw(child)
-        if i == 0, case .token(let op, .symbol) = child, ["−", "+"].contains(op) {
+        if i == 0, case .token(let op, .symbol, _) = child, ["−", "+"].contains(op) {
           b.add(box, -0.115)
         } else {
           b.add(box, b.width)

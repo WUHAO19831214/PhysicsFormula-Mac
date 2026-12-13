@@ -9,6 +9,24 @@ struct LetterStyle: Codable, Equatable {
     self.italic = italic
   }
 }
+// Stable IDs shared with the editor. The two low bits follow MTEF character styles.
+struct InlineStyle: Equatable {
+  static let families = ["Times New Roman", "Book Antiqua", "SimSun", "KaiTi", "Arial", "SimHei",
+                         "FangSong", "Georgia", "Verdana", "Trebuchet MS", "Courier New"]
+  let id: Int
+  init?(_ value: Int) {
+    guard value >= 0, value < Self.families.count * 4 else { return nil }
+    id = value
+  }
+  init?(family: String, flags: Int) {
+    guard let i = Self.families.firstIndex(of: family), (0...3).contains(flags) else { return nil }
+    id = i * 4 + flags
+  }
+  var letter: LetterStyle { LetterStyle(Self.families[id / 4], id & 2 != 0) }
+  var bold: Bool { id & 1 != 0 }
+  var marker: String { String(format: "#1a2b%02x", id) }
+}
+
 struct FontProfile: Codable, Equatable {
   var variable = LetterStyle("Times New Roman", true)
   var velocity = LetterStyle("Book Antiqua", true)
@@ -40,13 +58,17 @@ struct FontProfile: Codable, Equatable {
     default: return 6
     }
   }
+  static let inlineTable = fontRecords(InlineStyle.families, offset: 7)
   var table: String {
     let items = [
       variable.family, "Cambria Math", chinese.family, velocity.family, number.family, unit.family,
       "Times New Roman",
     ]
-    return items.enumerated().map { i, f in
-      "{\\f\(i)\\fnil\\fcharset\(i==2 ? 134:0) " + rtfText(f) + ";}"
+    return Self.fontRecords(items, offset: 0)
+  }
+  private static func fontRecords(_ items: [String], offset: Int) -> String {
+    items.enumerated().map { i, f in
+      "{\\f\(i+offset)\\fnil\\fcharset\(FontLibrary.east.contains(f) ? 134:0) " + rtfText(f) + ";}"
     }.joined()
   }
 }
@@ -62,10 +84,10 @@ enum FontLibrary {
     "Times New Roman", "Book Antiqua", "Georgia", "Arial", "Verdana", "Trebuchet MS", "Courier New",
   ]
   static let east = ["SimSun", "KaiTi", "FangSong", "SimHei"]
-  static func url(_ s: LetterStyle) -> URL? {
+  static func url(_ s: LetterStyle, bold: Bool = false) -> URL? {
     let name: String
     switch s.family {
-    case "Book Antiqua": name = s.italic ? "Book Antiqua Italic.ttf" : "Book Antiqua.ttf"
+    case "Book Antiqua": name = "Book Antiqua" + (bold ? " Bold" : "") + (s.italic ? " Italic" : "") + ".ttf"
     case "SimSun": name = "Simsun.ttc"
     case "KaiTi": name = "Kaiti.ttf"
     case "FangSong": name = "Fangsong.ttf"
@@ -75,11 +97,11 @@ enum FontLibrary {
     return office.appendingPathComponent(name)
   }
   static var cache = [String: CTFont]()
-  static func font(_ style: LetterStyle) -> CTFont? {
-    let key = style.family + (style.italic ? "-i" : "-r")
+  static func font(_ style: LetterStyle, bold: Bool = false) -> CTFont? {
+    let key = style.family + (bold ? "-b" : "") + (style.italic ? "-i" : "-r")
     if let f = cache[key] { return f }
     var result: CTFont?
-    if let url = url(style),
+    if let url = url(style, bold: bold),
       let descriptors = CTFontManagerCreateFontDescriptorsFromURL(url as CFURL)
         as? [CTFontDescriptor]
     {
@@ -94,8 +116,10 @@ enum FontLibrary {
       }
     }
     if result == nil {
+      var traits: NSFontTraitMask = style.italic ? .italicFontMask : []
+      if bold { traits.insert(.boldFontMask) }
       if let font = NSFontManager.shared.font(
-        withFamily: style.family, traits: style.italic ? .italicFontMask : [], weight: 5, size: 100)
+        withFamily: style.family, traits: traits, weight: bold ? 9 : 5, size: 100)
       {
         result = font as CTFont
       }
@@ -109,6 +133,7 @@ enum FontLibrary {
   }
   static var lists: [String: [String]] {
     [
+      "inline": InlineStyle.families,
       "latin": latin.filter { font(LetterStyle($0)) != nil && font(LetterStyle($0, true)) != nil },
       "east": east.filter { font(LetterStyle($0)) != nil },
     ]

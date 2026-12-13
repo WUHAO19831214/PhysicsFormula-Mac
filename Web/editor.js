@@ -69,6 +69,7 @@ function notify(text='',error=false) {
 }
 function refresh() {
   syncInput();
+  if(families)syncFormat();
   $('hint').hidden=!!mf.value||composing;
   $('mode').textContent=prefix?'希腊字母 · 等待按键':mf.mode==='latex'?'命令输入':mf.mode==='text'?'正体文字':'数学';
 }
@@ -91,7 +92,7 @@ function render() {
   refresh(); notify();
 }
 function configure(data) {
-  cfg=data.config;defaults=data.defaults;families=data.families;applyDisplayFonts();groups=data.groups;canPaste=data.canPaste;
+  cfg=data.config;defaults=data.defaults;families=data.families;initFormat();applyDisplayFonts();groups=data.groups;canPaste=data.canPaste;
   $('groups').replaceChildren();
   groups.forEach((group,i)=>{const b=document.createElement('button');b.textContent=group.name;
     b.onmousedown=e=>e.preventDefault();b.onclick=()=>{current=i;render();mf.focus()};$('groups').append(b)});
@@ -127,6 +128,7 @@ function action(id){
   if(id==='undo'||id==='redo'){mf.focus();mf.executeCommand(id);refresh();return}
   if(plainMode)cancelPlain();
   const templ=defs[id]?.[2];
+  if((id==='sub'||id==='sup')&&!mf.selectionIsCollapsed){scriptSelection(id);return}
   if(templ) add(mf.selectionIsCollapsed?templ.replaceAll('#0','#?'):templ);
   else add(glyphs[id]||id);
 }
@@ -138,12 +140,45 @@ function enterPlain() {
   const expr='\\text{'+text+'}',sub=plainMode==='textsub';
   cancelPlain();add(sub?'_{'+expr+'}':expr);setTimeout(()=>{if(!plainMode&&$('prefs').hidden){mf.blur();mf.focus()}},0)
 }
+// MathLive 0.111.4 sometimes emits a second, baseless script after a separate
+// toolbar insertion. Repair only the exported tree, preserving the live selection.
+function normalizeScripts(source) {
+  if(!source.includes('<msub'))return source;
+  const doc=new DOMParser().parseFromString(source,'application/xml');
+  if(doc.querySelector('parsererror'))throw Error('无法解析公式，请检查输入的符号');
+  let changed=false;
+  for(const tail of doc.querySelectorAll('msub,msup')){
+    const head=tail.previousElementSibling;
+    if(!head||head.childElementCount!==2||tail.childElementCount!==1)continue;
+    if(!['math','mrow','mstyle','msqrt','mtd','mpadded'].includes(tail.parentElement.localName))continue;
+    if(head.localName!==(tail.localName==='msub'?'msup':'msub'))continue;
+    const [base,first]=head.children,second=tail.firstElementChild;
+    if(!base.textContent.trim()||!first.textContent.trim()||!second.textContent.trim())continue;
+    const both=doc.createElementNS(head.namespaceURI,'msubsup');
+    head.replaceWith(both);
+    if(tail.localName==='msub')both.append(base,second,first);
+    else both.append(base,first,second);
+    tail.remove();
+    changed=true;
+  }
+  // The text-subscript command can itself be used inside a selected lower slot.
+  // Only unwrap a baseless text label. Leave genuine nested scripts intact.
+  for(const parent of doc.querySelectorAll('msub,msubsup')){
+    const lower=parent.children[1];
+    if(lower?.localName!=='msub'||lower.childElementCount!==1)continue;
+    const label=lower.firstElementChild;
+    if(label.localName!=='mtext'||!label.textContent.trim())continue;
+    lower.replaceWith(label);
+    changed=true;
+  }
+  return changed?new XMLSerializer().serializeToString(doc.documentElement):source;
+}
 function xml() {
   if(!mf.value.trim())throw Error('请先输入公式');
   if(mf.value.includes('\\placeholder')||mf.mode==='latex'||mf.value.includes('\\right?'))throw Error('请填完整槽位和括号后再复制');
-  const m=mf.getValue('math-ml').replaceAll('&ne;','≠');
+  const m=styledMathML().replaceAll('&ne;','≠');
   if(!m||/merror|<m[^<>]*>\?<\/|>\?</.test(m))throw Error('公式含未完成的结构');
-  return '<math xmlns="http://www.w3.org/1998/Math/MathML">'+m+'</math>';
+  return normalizeScripts('<math xmlns="http://www.w3.org/1998/Math/MathML">'+m+'</math>');
 }
 function submit(){
   if(busy||composing)return;
@@ -161,6 +196,7 @@ function dragging(active){$('dropHint').hidden=!active}
 function loadEquation(value,source='MathType') {
   if(!value||composing||plainMode||!$('prefs').hidden||!$('fontPanel').hidden)return;
   prefix=false;lastSubmitted=false;
+  for(const match of value.matchAll(/#1a2b([\da-f]{2})/ig))ensureBookStyle(parseInt(match[1],16));
   mf.focus();
   mf.executeCommand('selectAll');
   mf.insert(value,{format:'latex',mode:'math',insertionMode:'replaceSelection',selectionMode:'after',focus:true,scrollIntoView:true});
@@ -264,6 +300,165 @@ window.editor={configure,dragging,pasteTarget,openFonts,renderFontPreview,bookFo
 let families,draft,showExample=true;
 const fontNames={SimSun:'宋体',KaiTi:'楷体',SimHei:'黑体',FangSong:'仿宋'};
 const roleNames={variable:['物理量字母','F、m、a、V'],velocity:['速度 v','仅小写变量 v'],chinese:['中文','合、浮、甲、滑'],number:['数字','9.8、上下标数字'],unit:['正体文字','单位、缩写、微分号']};
+// MathLive 0.111.4 serializes colour runs in its undo history and LaTeX, but
+// has no arbitrary font-family for math atoms. Reserve one internal colour
+// range for local styles; CSS replaces it with ink and the selected typeface.
+// Neither the marker nor LaTeX is passed to either Word renderer.
+const marker=id=>'#1a2b'+id.toString(16).padStart(2,'0');
+function localID(atom){
+  const color=atom?.style?.color;
+  if(!/^#1a2b[0-9a-f]{2}$/i.test(color))return;
+  const id=parseInt(color.slice(-2),16);
+  if(id<families.inline.length*4)return id
+}
+function formatID(atom){
+  const id=localID(atom);
+  if(id!==undefined)return id;
+  const s=atom.value;
+  let style;
+  if(/\p{Script=Han}/u.test(s))style=cfg.fonts.chinese;
+  else if(/[\d.]/.test(s))style=cfg.fonts.number;
+  else if(atom.mode==='text'||atom.style.variantStyle==='up')style=cfg.fonts.unit;
+  else if(/\p{Script=Greek}/u.test(s))style={family:'Times New Roman',italic:s===s.toLowerCase()};
+  else style=s==='v'?cfg.fonts.velocity:cfg.fonts.variable;
+  return 4*families.inline.indexOf(style.family)+(style.italic?2:0)
+}
+function selectedLetters(){
+  if(mf.selectionIsCollapsed||!mf._mathfield)return [];
+  const model=mf._mathfield.model,result=[];
+  for(const [a,b] of mf.selection.ranges){
+    for(let i=Math.min(a,b)+1;i<=Math.max(a,b);i++){
+      const atom=model.at(i);
+      if((atom.type==='mord'||atom.type==='text')&&atom.value&&/^[\p{L}\d.]$/u.test(atom.value))
+        result.push([i,formatID(atom)])
+    }
+  }
+  return result
+}
+function ensureBookStyle(id){
+  if((id>>2)!==1)return;
+  const italic=!!(id&2),bold=!!(id&1),key=bold?id:italic;
+  if(!bookRequests.has(key)){bookRequests.add(key);send('fontData',{italic,bold})}
+}
+function syncFormat(){
+  const selected=selectedLetters(),first=selected[0]?.[1]>>2;
+  const mixed=selected.some(([,v])=>(v>>2)!==first);
+  const title=$('fonts').options[0];
+  if(!title)return;
+  const family=families.inline[first];
+  if(selected.length&&!mixed&&![...$('fonts').options].some(x=>x.value===family))
+    $('fonts').add(new Option(fontNames[family]||family,family),1);
+  title.text=mixed?'多种字体':'字体';
+  $('fonts').value=selected.length&&!mixed?family:'';
+  for(const [id,bit] of [['bold',1],['italic',2]]){
+    const has=selected.filter(([,v])=>v&bit).length;
+    $(id).setAttribute('aria-pressed',!has?'false':has===selected.length?'true':'mixed')
+  }
+}
+function formatSelection(op,family){
+  mf.focus();
+  const selected=selectedLetters();
+  if(!selected.length||plainMode||composing){notify('请先选中要调整的字母、数字或中文',true);syncFormat();return}
+  const bit=op==='bold'?1:2,unset=selected.every(([,id])=>id&bit);
+  const model=mf._mathfield.model;
+  // Apply a mixed selection in one undo step while retaining its other traits.
+  let changed=false;
+  for(const [i,old] of selected){
+    let id=op==='family'?families.inline.indexOf(family)*4+(old&3):unset?old&~bit:old|bit;
+    ensureBookStyle(id);
+    const color=op==='autoStyle'?'none':marker(id);
+    if(localID(model.at(i))===(op==='autoStyle'?undefined:id))continue;
+    changed=true;
+    mf.applyStyle({color},{operation:'set',range:[i-1,i],silenceNotifications:true})
+  }
+  if(changed)mf._mathfield.snapshot();
+  refresh();notify()
+}
+function scriptSelection(id){
+  const [a,b]=mf.selection.ranges[0],base=mf._mathfield.model.at(Math.min(a,b));
+  if(!base||['first','mrel','mbin','mopen'].includes(base.type)){
+    add(id==='sub'?'#0_{#?}':'#0^{#?}');return
+  }
+  add(id==='sub'?'_{#0}':'^{#0}')
+}
+function initFormat(){
+  // New keystrokes next to a formatted character must follow the defaults.
+  const inherit=mf.onInsertStyle;
+  mf.onInsertStyle=(...args)=>{
+    const style={...inherit?.(...args)};
+    if(/^#1a2b[0-9a-f]{2}$/i.test(style.color)){delete style.color;delete style.verbatimColor}
+    return style
+  };
+  const menu=$('fonts');
+  menu.replaceChildren(new Option('字体',''));
+  menu.options[0].disabled=true;
+  const available=[...families.latin,...families.east];
+  for(const family of ['Times New Roman','Book Antiqua','SimSun','KaiTi','Arial','SimHei']){
+    if(available.includes(family))menu.add(new Option(fontNames[family]||family,family))
+  }
+  menu.add(new Option('恢复自动格式','autoStyle'));
+  menu.add(new Option('默认字体设置…','defaults'));
+  menu.onchange=()=>{
+    const value=menu.value;
+    if(value==='defaults'){syncFormat();openFonts()}
+    else if(value)formatSelection(value==='autoStyle'?value:'family',value)
+  };
+  for(const id of ['bold','italic','lower','raise','autoStyle']){
+    $(id).onmousedown=e=>e.preventDefault();
+    $(id).onclick=()=>id==='lower'||id==='raise'?action(id==='lower'?'sub':'sup'):formatSelection(id)
+  }
+  const sheet=document.createElement('style');
+  const aliases={SimSun:'Songti SC',KaiTi:'Kaiti SC',SimHei:'Heiti SC',FangSong:'STFangsong'};
+  for(const [i,family] of families.inline.entries()){
+    const font=family==='Book Antiqua'?'"PhysBook","Book Antiqua"':'"'+family+'","'+(aliases[family]||'Times New Roman')+'"';
+    for(let bits=0;bits<4;bits++){
+      const selector=':host(#mf) .ML__base [style*="color:'+marker(4*i+bits)+'" i]';
+      sheet.textContent+=selector+','+selector+' *{color:var(--ink)!important;font-family:'+font+',serif!important;font-style:'+(bits&2?'italic':'normal')+'!important;font-weight:'+(bits&1?'700':'400')+'!important;font-synthesis:weight style!important}\n'
+    }
+  }
+  mf.shadowRoot.append(sheet)
+}
+
+// MathLive's MathML writer drops color and combines adjacent digits/text.
+// Label only the explicitly styled glyphs for one synchronous serialization.
+// Digits keep their numeric classification so superscripts stay on the number.
+function styledMathML(){
+  const model=mf._mathfield.model,marks=new Map();
+  let source;
+  try{
+    for(let i=1;i<=mf.lastOffset;i++){
+      const atom=model.at(i),id=localID(atom);
+      if(id===undefined||!atom.value||!['text','mord'].includes(atom.type))continue;
+      if(marks.size>=650)throw Error('公式太复杂，请分段输入');
+      const key=String.fromCharCode(0xe000+marks.size);
+      const digit=atom.isDigit();
+      marks.set(key,{atom,id,digit,value:atom.value,command:atom.command});
+      if(digit&&atom.mode!=='text')atom.asDigit=()=>key;
+      else {atom.value=key;atom.command=key}
+    }
+    source=mf.getValue('math-ml')
+  }finally{
+    for(const {atom,digit,value,command} of marks.values()){
+      if(digit&&atom.mode!=='text')delete atom.asDigit;
+      else {atom.value=value;atom.command=command}
+    }
+  }
+  if(!marks.size)return source;
+  const doc=new DOMParser().parseFromString('<math>'+source.replaceAll('&ne;','≠')+'</math>','application/xml');
+  for(const node of doc.querySelectorAll('mi,mn,mtext,mo')){
+    if(![...node.textContent].some(ch=>marks.has(ch)))continue;
+    const row=doc.createElement('mrow');
+    for(const ch of node.textContent){
+      const token=node.cloneNode(false),mark=marks.get(ch);
+      token.textContent=mark?.value??ch;
+      if(mark){token.setAttribute('data-phys',mark.id);marks.delete(ch)}
+      row.append(token)
+    }
+    node.replaceWith(row.childElementCount===1?row.firstElementChild:row)
+  }
+  if(marks.size||doc.querySelector('parsererror'))throw Error('选区格式无法导出，请恢复自动格式后重试');
+  return doc.documentElement.innerHTML
+}
 function fontRows(){
   $('fontRows').replaceChildren();
   for(const [key,[label,example]] of Object.entries(roleNames)){
@@ -303,7 +498,7 @@ function renderFontPreview(box,actual){
   for(const d of box.paths){
     const path=document.createElementNS('http://www.w3.org/2000/svg','path');path.setAttribute('d',d);svg.append(path)
   }
-  $('fontHint').textContent=(actual?'当前公式':'样例')+'按 MathType 输出字形预览。设置对当前及以后输入的公式生效。'
+  $('fontHint').textContent=(actual?'当前公式':'样例')+'按 MathType 输出字形预览。默认设置只影响未单独指定格式的字符。'
 }
 function openFonts(){
   if(!$('prefs').hidden)closePrefs();
@@ -318,7 +513,10 @@ function closeFonts(apply){
 }
 const bookSources=new Map(),bookRequests=new Set();
 let fontSignature='',cssFaces=[];
-function bookFont(italic,data){
+function bookFont(italic,data,bold=false){
+  const variant=new FontFace('PhysBook','url("data:font/ttf;base64,'+data+'")',{style:italic?'italic':'normal',weight:bold?'700':'400'});
+  document.fonts.add(variant);variant.load().catch(()=>{});
+  if(bold)return;
   bookSources.set(italic,'url("data:font/ttf;base64,'+data+'")');
   fontSignature='';applyDisplayFonts()
 }
@@ -349,7 +547,7 @@ function applyDisplayFonts(){
     '.ML__base .ML__cmr{font-family:Physnumber,Physunit,"Times New Roman",serif!important;font-style:normal!important}'+
     '.ML__base .ML__text{font-family:Physnumber,Physunit,"'+f.chinese.family+'","'+cn+'","Times New Roman",serif!important;font-style:normal!important}';
 }
-$('fonts').onclick=openFonts;$('cancelFonts').onclick=()=>closeFonts(false);$('applyFonts').onclick=()=>closeFonts(true);
+$('defaultFonts').onclick=openFonts;$('cancelFonts').onclick=()=>closeFonts(false);$('applyFonts').onclick=()=>closeFonts(true);
 $('switchPreview').onclick=()=>{showExample=!showExample;requestPreview()};
 $('resetFonts').onclick=()=>{draft=JSON.parse(JSON.stringify(defaults.fonts));fontRows();requestPreview()};
 send('ready');

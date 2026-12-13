@@ -77,11 +77,11 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKScriptMess
     conf.userContentController.add(self, name: "host")
     web = EquationView(frame: panel.contentView!.bounds, configuration: conf)
     web.navigationDelegate = self
-    web.registerForDraggedTypes(ImportedEquation.supported)
     web.allowDrop = { [weak self] in
       guard let self else { return false }
       return self.loaded && !self.prefs && !self.composing && !self.inputBar
     }
+    web.dropHint = { [weak self] message in self?.js("notify", message, true) }
     web.highlight = { [weak self] active in self?.js("dragging", active) }
     web.receive = { [weak self] board in
       self?.readEquation(board, drop: true) ?? false
@@ -277,7 +277,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKScriptMess
     item("显示 / 隐藏公式窗口    " + key, #selector(toggle))
     collapseItem = item(compact?.isVisible == true ? "展开公式窗口" : "折叠为置顶小条", #selector(compactToggle))
     menu.addItem(.separator())
-    item("Aa  字体设置…", #selector(editFonts))
+    item("Aa  默认字体设置…", #selector(editFonts))
     item("快捷键与回填设置…", #selector(preferences))
     item("启用快捷键", #selector(toggleKeys), cfg.enabled)
     item("全局呼出", #selector(toggleGlobal), cfg.hotkey && !cfg.disabled.contains("show"))
@@ -297,7 +297,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKScriptMess
         return result
       }
       let app = submenu("物理公式")
-      app.addItem(withTitle: "字体设置…", action: #selector(editFonts), keyEquivalent: "").target = self
+      app.addItem(withTitle: "默认字体设置…", action: #selector(editFonts), keyEquivalent: "").target = self
       app.addItem(withTitle: "快捷键与回填设置…", action: #selector(preferences), keyEquivalent: ",")
         .target = self
       app.addItem(withTitle: "退出物理公式", action: #selector(quit), keyEquivalent: "q").target = self
@@ -345,6 +345,8 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKScriptMess
     do {
       switch event {
       case "ready":
+        // Install our drop types after WebKit has initialized its content view.
+        web.registerForDraggedTypes(ImportedEquation.supported)
         loaded = true
         js(
           "configure",
@@ -386,12 +388,13 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKScriptMess
             string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")!
         )
       case "fontData":
-        // Only two local typefaces can be requested. They stay in the in-memory view.
+        // Only local Book Antiqua variants can be requested. They stay in the in-memory view.
         let italic = body["italic"] as? Bool ?? true
-        if let url = FontLibrary.url(LetterStyle("Book Antiqua", italic)),
+        let bold = body["bold"] as? Bool ?? false
+        if let url = FontLibrary.url(LetterStyle("Book Antiqua", italic), bold: bold),
           let d = try? Data(contentsOf: url)
         {
-          js("bookFont", italic, d.base64EncodedString())
+          js("bookFont", italic, d.base64EncodedString(), bold)
         }
       case "fontPreview":
         guard let obj = body["fonts"] as? [String: Any] else { return }

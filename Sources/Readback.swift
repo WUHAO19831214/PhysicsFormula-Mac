@@ -47,8 +47,78 @@ func readObject(_ data: Data) throws -> String {
   return try readNative(bytes)
 }
 
-func readNative(_ object: Data) throws -> String {
-  guard object.count < 1_000_000 else { throw invalid }
+// Word can relocate sectors when it adds an OlePres preview. Follow both
+// allocation tables, even if an Equation Native header is visible in raw data.
+private struct EquationStorage {
+  static let signature = Data([208, 207, 17, 224, 161, 177, 26, 225])
+  private static let end = 0xfffffffe
+  let bytes: Bytes
+
+  private func number(_ b: Bytes, _ p: Int, _ width: Int = 4) throws -> Int {
+    guard p >= 0, p <= b.count - width else { throw invalid }
+    return (0..<width).reduce(0) { $0 | Int(b[p + $1]) << (8 * $1) }
+  }
+
+  func extract() throws -> Data {
+    let shift = try number(bytes, 30, 2)
+    guard bytes.count >= 512, shift == 9 || shift == 12,
+      try number(bytes, 28, 2) == 0xfffe, try number(bytes, 32, 2) == 6,
+      try number(bytes, 56) == 4096 else { throw invalid }
+    let sector = 1 << shift
+    func block(_ file: Bytes, _ start: Int, _ width: Int) throws -> ArraySlice<UInt8> {
+      guard start >= 0, start <= file.count - width else { throw invalid }
+      return file[start..<(start + width)]
+    }
+    // The input limit is 1 MB, well within the 109 inline FAT pointers.
+    let count = try number(bytes, 44)
+    guard (1...109).contains(count) else { throw invalid }
+    var fat = Bytes()
+    for i in 0..<count {
+      let id = try number(bytes, 76 + i * 4)
+      fat += try block(bytes, (id + 1) * sector, sector)
+    }
+    func chain(_ id: Int, _ length: Int?, _ file: Bytes, _ table: Bytes,
+               _ width: Int, _ base: Int) throws -> Bytes {
+      var next = id, seen = Set<Int>(), result = Bytes()
+      while next != Self.end {
+        guard seen.insert(next).inserted, result.count < (length ?? file.count) else { throw invalid }
+        result += try block(file, base + next * width, width)
+        next = try number(table, next * 4)
+      }
+      if let length {
+        guard length <= result.count else { throw invalid }
+        return Array(result.prefix(length))
+      }
+      return result
+    }
+    func stream(_ start: Int, _ size: Int?) throws -> Bytes {
+      try chain(start, size, bytes, fat, sector, sector)
+    }
+    let dir = try stream(number(bytes, 48), nil)
+    guard dir.count >= 128, dir[66] == 5 else { throw invalid }
+    let name = ("Equation Native\0").utf16.flatMap { word16(Int($0)) }
+    let hits = stride(from: 128, to: dir.count, by: 128).filter {
+      dir[$0 + 66] == 2 && dir[$0 + 64] == name.count && dir[$0...].starts(with: name)
+    }
+    guard hits.count == 1, let e = hits.first else { throw invalid }
+    let start = try number(dir, e + 116), size = try number(dir, e + 120)
+    guard (28...32796).contains(size), try number(dir, e + 124) == 0 else { throw invalid }
+    if size >= 4096 { return try Data(stream(start, size)) }
+    let mini = try stream(number(dir, 116), number(dir, 120))
+    let miniFAT = try stream(number(bytes, 60), number(bytes, 64) * sector)
+    return try Data(chain(start, size, mini, miniFAT, 64, 0))
+  }
+}
+
+func readNative(_ container: Data) throws -> String {
+  guard container.count < 1_000_000 else { throw invalid }
+  let object: Data
+  if let offset = container.range(of: EquationStorage.signature)?.lowerBound,
+    offset - container.startIndex < 512 {
+    object = try EquationStorage(bytes: Bytes(container[offset...])).extract()
+  } else {
+    object = container
+  }
   // Equation Native header: cbHdr, version, clipboard format, cbObject, reserved.
   // The clipboard format number and writing application's name vary across hosts.
   let prefix = Data(word16(28) + word32(0x20000))
@@ -84,15 +154,18 @@ func readMTEF(_ data: Data) throws -> String {
 }
 
 func editableMath(_ xml: String) throws -> String {
-  let content = try Formula.read(xml).mtef()
+  var styles = [InlineStyle]()
+  let content = try Formula.read(xml).mtef(0, &styles)
   guard content.count < 32768 else { throw invalid }
-  var reader = Reader(data: content + [0])
+  var reader = Reader(data: content + [0], styles: styles.map { $0 })
   let result = try reader.line(0)
   guard !result.isEmpty, reader.pos == reader.data.count else { throw invalid }
   return result
 }
 private struct Reader {
   let data: Bytes
+  var fonts = [String]()
+  var styles = [InlineStyle?]()
   var pos = 0
   mutating func take() throws -> Int {
     guard pos < data.count else { throw invalid }
@@ -100,8 +173,11 @@ private struct Reader {
     return Int(data[pos])
   }
   mutating func expect(_ x: Int) throws { guard try take() == x else { throw invalid } }
-  mutating func cstring() throws {
-    for _ in 0..<512 { if try take() == 0 { return } }
+  @discardableResult mutating func cstring() throws -> String {
+    let start = pos
+    for _ in 0..<512 {
+      if try take() == 0 { return String(decoding: data[start..<(pos - 1)], as: UTF8.self) }
+    }
     throw invalid
   }
   mutating func integer() throws -> Int {
@@ -122,15 +198,24 @@ private struct Reader {
     }
     pos = (nibble + 1) / 2
   }
+  mutating func fontStyle() throws {
+    let idx = try integer() - 1, flags = try take()
+    guard fonts.indices.contains(idx), styles.count < 127 else { throw invalid }
+    styles.append(InlineStyle(family: fonts[idx], flags: flags))
+  }
   mutating func definitions() throws {
     while pos < data.count {
       switch data[pos] {
       case 1: return
       case 10...14: pos += 1
+      case 8:
+        pos += 1
+        try fontStyle()
       case 17:
         pos += 1
         _ = try integer()
-        try cstring()
+        let family = try cstring()
+        fonts.append(family)
       case 18:
         pos += 1
         try expect(0)
@@ -166,6 +251,14 @@ private struct Reader {
       return escaped
     }
     if "\\^~".contains(s) { throw invalid }
+    let chinese = (0x3400...0x9fff).contains(n)
+    if face < 0 {
+      let i = -face - 1
+      guard styles.indices.contains(i) else { throw invalid }
+      let body = chinese ? "\\text{" + s + "}" : s
+      if let style = styles[i] { return "\\textcolor{" + style.marker + "}{" + body + "}" }
+      return body
+    }
     if face == 12 || face == 1 { return "\\text{" + s + "}" }
     if face == 2 && CharacterSet.letters.contains(scalar) { return "\\mathrm{" + s + "}" }
     return s
@@ -185,6 +278,7 @@ private struct Reader {
       switch try take() {
       case 0: return result
       case 10...14: continue
+      case 8: try fontStyle()
       case 2: result += try char()
       case 3:
         try expect(0)
