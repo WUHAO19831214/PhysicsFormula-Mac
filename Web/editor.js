@@ -12,12 +12,24 @@ const defs={
   sub:['下标','进入下标槽','_{#?}','<i>x</i><sub>□</sub>'],
   sup:['上标','进入上标槽','^{#?}','<i>x</i><sup>□</sup>'],
   both:['上下标','依次填写上下标','_{#?}^{#?}','<i>x</i><span class="stack">□<br>□</span>'],
+  fourScripts:['四角上下标','左下、左上、主体、右下、右上','{\\text{\u200b}}_{#?}^{#?}{#0}_{#?}^{#?}','<span class="stack">□<br>□</span><i>x</i><span class="stack">□<br>□</span>'],
+  preSub:['左下标','左下标，Tab 转到主体','{\\text{\u200b}}_{#?}{#0}','<sub>□</sub><i>x</i>'],
+  preSup:['左上标','左上标，Tab 转到主体','{\\text{\u200b}}^{#?}{#0}','<sup>□</sup><i>x</i>'],
+  preBoth:['左侧上下标','左下标、左上标、主体','{\\text{\u200b}}_{#?}^{#?}{#0}','<span class="stack">□<br>□</span><i>x</i>'],
   root:['平方根','选中内容可直接套入根号','\\sqrt{#0}','√<span class="box">□</span>'],
   nroot:['任意次根','填写根指数与被开方数','\\sqrt[#?]{#?}','<sup>n</sup>√<span class="box">□</span>'],
   parens:['圆括号','随内容伸缩','\\left(#0\\right)','( <span class="box">□</span> )'],
   square:['方括号','随内容伸缩','\\left[#0\\right]','[ <span class="box">□</span> ]'],
   brace:['大括号','随内容伸缩','\\left\\{#0\\right\\}','{ <span class="box">□</span> }'],
   absolute:['绝对值','随内容伸缩','\\left|#0\\right|','| <span class="box">□</span> |'],
+  unitvec:['单位向量','选中字母添加单位向量帽，或点击后输入字母','\\hat{#0}','<i>ê</i>'],
+  evaluate:['定积分求值','选中原函数后添加求值竖线，依次填下限和上限','\\left.#0\\right|_{#?}^{#?}','<i>F</i>│<span class="stack">□<br>□</span>'],
+  limit:['极限','填写趋近变量、趋近值和表达式','\\lim\\limits_{#?\\to #?} #0','<span class="bigOp">lim<small>□→□</small></span>'],
+  sumLimits:['上下限求和','填写下限、上限和求和项','\\sum\\limits_{#?}^{#?} #0','<span class="bigOp"><small>□</small>∑<small>□</small></span>'],
+  productLimits:['上下限连乘','填写下限、上限和乘积项','\\prod\\limits_{#?}^{#?} #0','<span class="bigOp"><small>□</small>∏<small>□</small></span>'],
+  overUnder:['正上方和正下方标注','主体、下方标注、上方标注','\\overset{#?}{\\underset{#?}{#0}}','<span class="bigOp"><small>□</small><i>x</i><small>□</small></span>'],
+  det:['二阶行列式','依次填写四个元素','\\begin{vmatrix}#?&#?\\\\#?&#?\\end{vmatrix}','│<span class="stack">□□<br>□□</span>│'],
+  matrixOptions:['自定义矩阵或行列式','选择括号和行列数',null,'<span class="gridIcon">⊞ ⌄</span>'],
   vec:['矢量','在选中内容上方添加箭头','\\vec{#0}','<i>F⃗</i>'],
   cases:['二元方程组','插入左侧大括号与两行等式','\\left\\{\\begin{array}{rcl}#?&=&#?\\\\#?&=&#?\\end{array}\\right.','<span style="font-size:26px">{</span><span class="stack">□ = □<br>□ = □</span>'],
   three:['三行方程组','插入三行等式','\\left\\{\\begin{array}{rcl}#?&=&#?\\\\#?&=&#?\\\\#?&=&#?\\end{array}\\right.','{ ⋮'],
@@ -32,6 +44,9 @@ const defs={
 };
 const greek=Object.fromEntries([...'abgdezhqiklmnxoprstufcyw'].map((c,i)=>[c,[...'αβγδεζηθικλμνξοπρστυφχψω'][i]]));
 const glyphs={'·':'\\cdot ','×':'\\times ','÷':'\\div ','∫':'\\int ','∑':'\\sum ', '∏':'\\prod ','{':'\\{','}':'\\}','%':'\\%','°':'\\degree ','∥':'\\parallel ','∠':'\\angle ','∗':'\\ast ','φ':'\\varphi ','∇':'\\nabla '};
+const specialLetters='ℬℰℱℋℐℒℳℛℯℊℴℓℂℍℕℙℚℝℤℏ';
+const specialNames=['花体 B','花体 E','花体 F','花体 H','花体 I','花体 L','花体 M','花体 R','花体 e','花体 g','花体 o','花体 l','约化普朗克常量','双线 C','双线 H','双线 N','双线 P','双线 Q','双线 R','双线 Z'];
+for(const c of specialLetters)glyphs[c]='\\text{'+c+'}';
 let cfg,defaults,groups,current=0,canPaste=false,recorder='',prefix=false,composing=false,plainMode='',lastSubmitted=false,busy=false;
 let timer,literal=false,barActive=false;
 function syncInput(){
@@ -64,15 +79,89 @@ const shortcut=id=>cfg.enabled&&!cfg.disabled.includes(id)?keyName(cfg.keys[id])
 function notify(text='',error=false) {
   clearTimeout(timer);
   $('status').classList.toggle('error',error);
-  $('status').textContent=text || (prefix?'再按一个字母，Esc 取消':cfg.format==='mt'?'MathType 对象 · Tab 切换槽位':'Word 可编辑公式 · Tab 切换槽位');
+  $('status').textContent=text || (arranging?'拖动按钮调整顺序 · 点「完成」退出':prefix?'再按一个字母，Esc 取消':cfg.format==='mt'?'MathType 对象 · Tab 切换槽位':'Word 可编辑公式 · Tab 切换槽位');
   if(text)timer=setTimeout(()=>notify(),4500);
 }
 function refresh() {
   syncInput();
-  if(families)syncFormat();
+  if(families){syncFormat();syncScript()}
   $('hint').hidden=!!mf.value||composing;
   $('mode').textContent=prefix?'希腊字母 · 等待按键':mf.mode==='latex'?'命令输入':mf.mode==='text'?'正体文字':'数学';
 }
+// Common tools are ordered by stable IDs. Keep newly added tools on upgrades.
+let arranging=false,dragTool=null;
+function commonItems(){
+  const available=groups[0].items;
+  const kept=(cfg.commonOrder||[]).filter(id=>available.includes(id));
+  return [...new Set([...kept,...available])]
+}
+function closeOrderMenu(){
+  $('orderMenu').hidden=true;
+  $('orderButton')?.setAttribute('aria-expanded','false')
+}
+function stopDrag(commit){
+  if(!dragTool)return;
+  const {item,ghost}=dragTool;
+  ghost.remove();item.classList.remove('moving');dragTool=null;
+  if(commit){
+    cfg.commonOrder=Array.from($('symbols').querySelectorAll('[data-tool]'),b=>b.dataset.tool);
+    save()
+  }else render()
+}
+function setArrange(active){
+  stopDrag(false);arranging=active;closeOrderMenu();render();
+  if(!active)mf.focus()
+}
+function orderButton(){
+  const b=document.createElement('button');
+  b.id='orderButton';b.title=arranging?'完成排序':'自定义常用工具';
+  b.setAttribute('aria-label',b.title);b.setAttribute('aria-haspopup','menu');
+  b.setAttribute('aria-expanded','false');b.textContent=arranging?'完成':'••• ⌄';
+  b.onmousedown=e=>e.preventDefault();
+  b.onclick=()=>{
+    if(arranging){setArrange(false);return}
+    $('orderMenu').hidden=!$('orderMenu').hidden;
+    b.setAttribute('aria-expanded',!$('orderMenu').hidden)
+  };
+  $('symbols').append(b)
+}
+function startToolDrag(e,item){
+  e.preventDefault();
+  if(!arranging||e.button!==0||dragTool)return;
+  const rect=item.getBoundingClientRect(),ghost=item.cloneNode(true);
+  ghost.classList.add('toolGhost');ghost.setAttribute('aria-hidden','true');
+  Object.assign(ghost.style,{width:rect.width+'px',height:rect.height+'px',left:rect.left+'px',top:rect.top+'px'});
+  const grid=$('symbols');
+  const slots=Array.from(grid.querySelectorAll('[data-tool]'),b=>b.getBoundingClientRect());
+  grid.append(ghost);item.classList.add('moving');
+  dragTool={item,ghost,slots,x:e.clientX-rect.left,y:e.clientY-rect.top}
+}
+document.addEventListener('mousemove',e=>{
+  if(!dragTool)return;
+  const {item,ghost,slots,x,y}=dragTool;
+  ghost.style.left=(e.clientX-x)+'px';ghost.style.top=(e.clientY-y)+'px';
+  const index=slots.findIndex(r=>e.clientX>=r.left&&e.clientX<r.right&&e.clientY>=r.top&&e.clientY<r.bottom);
+  if(index<0)return;
+  const grid=$('symbols'),other=grid.children[index];
+  if(other===item)return;
+  const before=Array.from(grid.children,n=>n.getBoundingClientRect());
+  const nodes=Array.from(grid.children);
+  grid.insertBefore(item,nodes.indexOf(item)<index?other.nextSibling:other);
+  nodes.forEach((n,i)=>{
+    if(n===item||n===ghost)return;
+    const r=n.getBoundingClientRect(),dx=before[i].left-r.left,dy=before[i].top-r.top;
+    if((dx||dy)&&!matchMedia('(prefers-reduced-motion: reduce)').matches)
+      n.animate([{transform:'translate('+dx+'px,'+dy+'px)'},{transform:'none'}],{duration:120,easing:'ease-out'})
+  })
+});
+document.addEventListener('mouseup',()=>stopDrag(true));
+window.addEventListener('blur',()=>{stopDrag(false);closeOrderMenu()});
+document.addEventListener('mousedown',e=>{
+  if(!e.target.closest('#orderButton,#orderMenu'))closeOrderMenu()
+},true);
+$('orderMenu').onmousedown=e=>e.preventDefault();
+$('arrange').onclick=()=>setArrange(true);
+$('resetOrder').onclick=()=>{closeOrderMenu();delete cfg.commonOrder;save();mf.focus()};
 function render() {
   document.querySelectorAll('[data-format]').forEach(b=>b.classList.toggle('active',b.dataset.format===cfg.format));
   $('size').value=cfg.size;
@@ -80,22 +169,34 @@ function render() {
   $('submit').title=cfg.hideAfterCopy?'完成后隐藏窗口':'完成后保持窗口打开';
   $('submit').querySelector('kbd').textContent=shortcut('submit');
   Array.from($('groups').children).forEach((b,i)=>b.classList.toggle('active',i===current));
+  closeOrderMenu();
+  if(current!==0)arranging=false;
+  const items=current===0?commonItems():groups[current].items;
+  $('symbols').style.gridTemplateColumns=current===0||items.length===26||items.length===28?'repeat('+Math.ceil((items.length+(current===0?1:0))/2)+',minmax(0,1fr))':'';
+  $('symbols').classList.toggle('arranging',arranging);
   $('symbols').replaceChildren();
-  for (const id of groups[current].items) {
+  for (const id of items) {
     const b=document.createElement('button'), d=defs[id];
     if(d){ b.innerHTML=d[3];b.className='special';b.title=d[0]+(shortcut(id)?'   '+shortcut(id):'');}
-    else {b.textContent=id;b.title=id}
+    else {
+      b.textContent=id;b.title=id;
+      if(id.length===1&&specialLetters.includes(id)){
+        b.title=specialNames[specialLetters.indexOf(id)];b.className='mathLetter'
+      }
+    }
     b.setAttribute('aria-label',b.title);
-    b.onmousedown=e=>e.preventDefault();
-    b.onclick=()=>action(id);$('symbols').append(b)
+    b.dataset.tool=id;
+    b.onmousedown=e=>startToolDrag(e,b);
+    b.onclick=()=>{if(!arranging)action(id)};$('symbols').append(b)
   }
-  refresh(); notify();
+  if(current===0)orderButton();
+  refresh(); paintScripts(); notify();
 }
 function configure(data) {
   cfg=data.config;defaults=data.defaults;families=data.families;initFormat();applyDisplayFonts();groups=data.groups;canPaste=data.canPaste;
   $('groups').replaceChildren();
   groups.forEach((group,i)=>{const b=document.createElement('button');b.textContent=group.name;
-    b.onmousedown=e=>e.preventDefault();b.onclick=()=>{current=i;render();mf.focus()};$('groups').append(b)});
+    b.onmousedown=e=>e.preventDefault();b.onclick=()=>{current=i;$('gridPanel').hidden=true;render();mf.focus()};$('groups').append(b)});
   $('size').replaceChildren();
   for(let i=8;i<=24;i++) $('size').add(new Option(i+' 磅',String(i)));
   render();present(false,canPaste);
@@ -104,7 +205,7 @@ function save(){send('save',{config:cfg});render()}
 function present(settings,ready) {
   canPaste=ready;busy=false;render();
   if(settings){openPrefs();return}
-  if(!$('prefs').hidden||!$('fontPanel').hidden)return;
+  if(!$('prefs').hidden||!$('fontPanel').hidden||!$('numberPanel').hidden)return;
   if(plainMode){$('plain').focus();return}
   mf.focus();
   requestAnimationFrame(()=>{if(!plainMode&&$('prefs').hidden)mf.focus()});
@@ -115,7 +216,27 @@ function add(latex) {
   mf.insert(latex,{format:'latex',mode:'math',selectionMode:'placeholder',focus:true,scrollIntoView:true});
   refresh()
 }
+function syncGrid(){
+  const square=$('gridKind').value==='vmatrix';
+  $('gridCols').disabled=square;
+  if(square)$('gridCols').value=$('gridRows').value
+}
+for(let n=1;n<=8;n++)for(const id of ['gridRows','gridCols'])$(id).add(new Option(n,n));
+$('gridRows').value=$('gridCols').value=3;
+$('gridKind').onchange=$('gridRows').onchange=syncGrid;
+$('gridCancel').onclick=()=>{$('gridPanel').hidden=true;mf.focus()};
+$('gridInsert').onclick=()=>{
+  syncGrid();const env=$('gridKind').value;
+  const line=Array(Number($('gridCols').value)).fill('#?').join('&');
+  const body=Array(Number($('gridRows').value)).fill(line).join('\\\\');
+  $('gridPanel').hidden=true;add('\\begin{'+env+'}'+body+'\\end{'+env+'}')
+};
 function action(id){
+  if(id==='matrixOptions'){
+    if(plainMode)cancelPlain();
+    $('gridPanel').hidden=false;syncGrid();$('gridKind').focus();return
+  }
+  if(id!=='escape')$('gridPanel').hidden=true;
   if(id==='submit'){submit();return}
   if(id==='escape'){escapeUI();return}
   if(id==='greek'){prefix=true;mf.focus();notify();refresh();return}
@@ -143,7 +264,7 @@ function enterPlain() {
 // MathLive 0.111.4 sometimes emits a second, baseless script after a separate
 // toolbar insertion. Repair only the exported tree, preserving the live selection.
 function normalizeScripts(source) {
-  if(!source.includes('<msub'))return source;
+  if(!source.includes('<msub')&&!source.includes('<msup'))return source;
   const doc=new DOMParser().parseFromString(source,'application/xml');
   if(doc.querySelector('parsererror'))throw Error('无法解析公式，请检查输入的符号');
   let changed=false;
@@ -160,6 +281,19 @@ function normalizeScripts(source) {
     else both.append(base,first,second);
     tail.remove();
     changed=true;
+  }
+  // A zero-width anchor separates a left script from any preceding right script.
+  for(const node of doc.querySelectorAll('msub,msup,msubsup')){
+    if(node.firstElementChild?.textContent!=='\u200b')continue;
+    const base=node.nextElementSibling;
+    if(!base||base.localName==='mo'||!base.textContent.trim())throw Error('左侧标注后缺少主体');
+    const multi=doc.createElementNS(node.namespaceURI,'mmultiscripts');
+    const make=name=>doc.createElementNS(node.namespaceURI,name);
+    const [,a,b]=node.children;
+    if(!a||node.localName==='msubsup'&&!b)throw Error('请填完整左侧上下标');
+    multi.append(base,make('mprescripts'),node.localName==='msup'?make('none'):a,
+      node.localName==='msub'?make('none'):b||a);
+    node.replaceWith(multi);changed=true
   }
   // The text-subscript command can itself be used inside a selected lower slot.
   // Only unwrap a baseless text label. Leave genuine nested scripts intact.
@@ -180,7 +314,60 @@ function xml() {
   if(!m||/merror|<m[^<>]*>\?<\/|>\?</.test(m))throw Error('公式含未完成的结构');
   return normalizeScripts('<math xmlns="http://www.w3.org/1998/Math/MathML">'+m+'</math>');
 }
+function numberOptions(){
+  const val=id=>$(id).value===''?null:Number($(id).value);
+  return {chapter:val('numChapter'),section:val('numSection'),index:val('numIndex'),
+    separator:$('numSep').value,brackets:$('numBrackets').value,
+    automatic:$('numKind').value==='seq',widthMM:Math.round(val('numWidth')*10)}
+}
+function showNumber(){
+  const n=numberOptions();
+  const good=[...$('numberFields').querySelectorAll('input')].every(el=>el.validity.valid);
+  const parts=[n.chapter,n.section,n.index].filter(x=>x!==null);
+  $('numberLabel').textContent=good?n.brackets.slice(0,1)+parts.join(n.separator)+n.brackets.slice(1):'—';
+  $('indexLabel').textContent=n.automatic?'预览序号':'公式序号';
+  $('numberCopy').disabled=!good||busy;
+  $('numberHint').textContent=!good?'章、节可留空或填 1–999，序号填 1–9999，正文宽度填 8–22 厘米。':
+    '请在 Word 空段落中常规粘贴，正文宽度为页面宽度减去左右页边距。'+
+    (n.automatic?'同一章、节按 Word 域排序。序号仅供预览，粘贴或调整顺序后请更新域。':'固定编号不会随文档顺序改变。')
+}
+function openNumber(){
+  if(busy||composing||plainMode){notify('请先完成当前输入',true);return}
+  let math;
+  try{math=xml()}catch(e){notify(e.message,true);return}
+  prefix=false;$('gridPanel').hidden=true;closeOrderMenu();
+  $('numberPanel').hidden=false;
+  $('numberMode').textContent=cfg.format==='mt'?'MathType 7':'Word 原生';
+  $('numberSample').replaceChildren();$('numberFallback').hidden=false;
+  showNumber();send('preferences',{open:true});send('numberPreview',{xml:math});
+  $('numKind').focus()
+}
+function renderNumber(box){
+  $('numberFallback').hidden=!!box;
+  if(box)drawSample($('numberSample'),box)
+}
+function closeNumber(){
+  if($('numberPanel').hidden)return;
+  $('numberPanel').hidden=true;send('preferences',{open:false});mf.focus()
+}
+function numberCopied(){
+  busy=false;
+  const auto=numberOptions().automatic;
+  closeNumber();notify(auto?'已复制，请在 Word 空行粘贴并更新域':'已复制，请在 Word 空行粘贴')
+}
+$('number').onmousedown=e=>e.preventDefault();
+$('number').onclick=openNumber;
+$('numberFields').oninput=showNumber;
+$('numberCancel').onclick=closeNumber;
+$('numberCopy').onclick=()=>{
+  if(busy||$('numberCopy').disabled)return;
+  try{
+    const math=xml();busy=true;$('numberCopy').disabled=true;
+    send('export',{xml:math,number:numberOptions()})
+  }catch(e){busy=false;showNumber();$('numberHint').textContent=e.message}
+};
 function submit(){
+  if(!$('numberPanel').hidden)return;
   if(busy||composing)return;
   if(plainMode){enterPlain();return}
   try {const math=xml();busy=true;send('export',{xml:math,latex:mf.value})}
@@ -188,13 +375,15 @@ function submit(){
 }
 function result(ok,msg,hidden=false) {
   busy=false;lastSubmitted=ok&&hidden;
+  if(!$('numberPanel').hidden){showNumber();$('numberHint').textContent=msg;return}
   if(msg)notify(msg,!ok);
   if(!hidden&&!plainMode&&$('prefs').hidden&&$('fontPanel').hidden)mf.focus()
 }
 function pasteTarget(ready){canPaste=ready;render()}
 function dragging(active){$('dropHint').hidden=!active}
 function loadEquation(value,source='MathType') {
-  if(!value||composing||plainMode||!$('prefs').hidden||!$('fontPanel').hidden)return;
+  if(!value||composing||plainMode||!$('prefs').hidden||!$('fontPanel').hidden||!$('numberPanel').hidden)return;
+  $('gridPanel').hidden=true;
   prefix=false;lastSubmitted=false;
   for(const match of value.matchAll(/#1a2b([\da-f]{2})/ig))ensureBookStyle(parseInt(match[1],16));
   mf.focus();
@@ -203,6 +392,10 @@ function loadEquation(value,source='MathType') {
   mf.position=mf.lastOffset;refresh();notify('已读入 '+source+' 公式 · ⌘Z 可撤销')
 }
 function escapeUI() {
+  if(!$('numberPanel').hidden){closeNumber();return}
+  if(!$('gridPanel').hidden){$('gridCancel').click();return}
+  if(!$('orderMenu').hidden){closeOrderMenu();return}
+  if(arranging){setArrange(false);return}
   if(!$('fontPanel').hidden){closeFonts(false);return}
   if(recorder){recorder='';settingsRows();return}
   if(!$('prefs').hidden){closePrefs();return}
@@ -212,6 +405,7 @@ function escapeUI() {
 }
 const switches=['enabled','hotkey','autoPaste','hideAfterCopy'];
 function openPrefs(){
+  closeNumber();
   if(!$('fontPanel').hidden)closeFonts(false);
   recorder='';prefix=false;
   $('prefs').hidden=false;
@@ -257,6 +451,11 @@ function capture(binding) {
 function keydown(e) {
   if(e.isComposing||composing)return;
   const swallow=()=>{e.preventDefault();e.stopImmediatePropagation()};
+  if(!$('numberPanel').hidden){
+    if(e.key==='Escape'){swallow();closeNumber()}
+    else if(e.metaKey&&e.key==='Enter'){swallow();$('numberCopy').click()}
+    return
+  }
   if(e.key==='Escape'&&mf.mode!=='latex'){swallow();escapeUI();return}
   if(!$('prefs').hidden) {
     if(!recorder||['Meta','Alt','Shift','Control'].includes(e.key))return;
@@ -287,7 +486,15 @@ for(const b of document.querySelectorAll('[data-format]'))b.onclick=()=>{cfg.for
 $('size').onchange=()=>{cfg.size=Number($('size').value);save();mf.focus()};
 $('collapse').onmousedown=e=>e.preventDefault();
 $('collapse').onclick=()=>send('collapse');
-$('settings').onclick=openPrefs;$('done').onclick=closePrefs;
+function showSettings(event){
+  event.preventDefault();
+  const rect=event.currentTarget.getBoundingClientRect();
+  send('settingsMenu',{right:rect.right,bottom:rect.bottom});
+}
+$('settings').onmousedown=e=>e.preventDefault();
+$('settings').onclick=showSettings;
+$('settings').oncontextmenu=$('collapse').oncontextmenu=showSettings;
+$('done').onclick=closePrefs;
 $('confirm').onclick=enterPlain;$('cancel').onclick=cancelPlain;
 $('reset').onclick=()=>{cfg.keys={...defaults.keys};cfg.disabled=[];cfg.enabled=true;cfg.hotkey=true;openPrefs();save()};
 for(const id of switches)$(id).onchange=()=>{cfg[id]=$(id).checked;save()};
@@ -295,7 +502,7 @@ $('access').onclick=()=>send('access');
 for(const ev of ['input','change','selection-change','mode-change','mount'])mf.addEventListener(ev,refresh);
 document.addEventListener('contextmenu',e=>e.preventDefault());
 $('mathArea').addEventListener('mousedown',e=>{if(e.target===$('mathArea')){e.preventDefault();mf.focus()}});
-window.editor={configure,dragging,pasteTarget,openFonts,renderFontPreview,bookFont,step,navigate,typeLetter,action,present,result,loadEquation,configResult,capture,escapeUI,notify,openPrefs};
+window.editor={numberCopied,renderNumber,configure,dragging,pasteTarget,openFonts,renderFontPreview,bookFont,step,navigate,typeLetter,action,present,result,loadEquation,configResult,capture,escapeUI,notify,openPrefs};
 
 let families,draft,showExample=true;
 const fontNames={SimSun:'宋体',KaiTi:'楷体',SimHei:'黑体',FangSong:'仿宋'};
@@ -425,6 +632,7 @@ function initFormat(){
 function styledMathML(){
   const model=mf._mathfield.model,marks=new Map();
   let source;
+  const branches=[];
   try{
     for(let i=1;i<=mf.lastOffset;i++){
       const atom=model.at(i),id=localID(atom);
@@ -436,15 +644,36 @@ function styledMathML(){
       if(digit&&atom.mode!=='text')atom.asDigit=()=>key;
       else {atom.value=key;atom.command=key}
     }
+    // Keep formatting attached to its actual slot even in matrices and nested scripts.
+    for(const atom of allScripts()){
+      for(const part of parts){
+        const style=atom.style.scriptFormat?.[part],branch=atom[part];
+        if(!branch||!style)continue;
+        const key=String.fromCharCode(0xf000+branches.length);
+        const mark={mode:'math',type:'mord',style:{},command:key,value:key,isDigit:()=>false};
+        branch.splice(1,0,mark);
+        branches.push({key,branch,style})
+      }
+    }
     source=mf.getValue('math-ml')
   }finally{
+    for(const {branch} of branches)branch.splice(1,1);
     for(const {atom,digit,value,command} of marks.values()){
       if(digit&&atom.mode!=='text')delete atom.asDigit;
       else {atom.value=value;atom.command=command}
     }
   }
-  if(!marks.size)return source;
+  if(!marks.size&&!branches.length)return source;
   const doc=new DOMParser().parseFromString('<math>'+source.replaceAll('&ne;','≠')+'</math>','application/xml');
+  for(const {key,style} of branches){
+    const flag=[...doc.querySelectorAll('mi')].find(n=>n.textContent===key);
+    const row=flag?.parentElement;
+    if(!row||row.localName!=='mrow')throw Error('请检查上下标内容');
+    if(flag.nextElementSibling?.textContent==='\u2062')flag.nextElementSibling.remove();
+    flag.remove();
+    if(style.pt)row.setAttribute('data-pt',style.pt);
+    if(style.align)row.setAttribute('data-align',style.align)
+  }
   for(const node of doc.querySelectorAll('mi,mn,mtext,mo')){
     if(![...node.textContent].some(ch=>marks.has(ch)))continue;
     const row=doc.createElement('mrow');
@@ -494,13 +723,18 @@ function renderFontPreview(box,actual){
   const svg=$('sample');svg.replaceChildren();
   $('applyFonts').disabled=!box;
   if(!box){$('fontHint').textContent='字体不可用，或公式中含缺少字形的字符。请选择其他字体。';return}
+  drawSample(svg,box);
+  $('fontHint').textContent=(actual?'当前公式':'样例')+'按 MathType 输出字形预览。默认设置只影响未单独指定格式的字符。'
+}
+function drawSample(svg,box){
+  svg.replaceChildren();
   svg.setAttribute('viewBox',box.view);svg.style.width=box.width*32+'px';svg.style.height=box.height*32+'px';
   for(const d of box.paths){
     const path=document.createElementNS('http://www.w3.org/2000/svg','path');path.setAttribute('d',d);svg.append(path)
   }
-  $('fontHint').textContent=(actual?'当前公式':'样例')+'按 MathType 输出字形预览。默认设置只影响未单独指定格式的字符。'
 }
 function openFonts(){
+  closeNumber();
   if(!$('prefs').hidden)closePrefs();
   draft=JSON.parse(JSON.stringify(cfg.fonts));prefix=false;
   $('fontPanel').hidden=false;send('preferences',{open:true});
@@ -550,4 +784,73 @@ function applyDisplayFonts(){
 $('defaultFonts').onclick=openFonts;$('cancelFonts').onclick=()=>closeFonts(false);$('applyFonts').onclick=()=>closeFonts(true);
 $('switchPreview').onclick=()=>{showExample=!showExample;requestPreview()};
 $('resetFonts').onclick=()=>{draft=JSON.parse(JSON.stringify(defaults.fonts));fontRows();requestPreview()};
+const parts=['subscript','superscript'];
+function allScripts(){
+  const m=mf._mathfield.model,found=[];
+  for(let i=1;i<=m.lastOffset;i++){
+    const a=m.at(i);
+    if(a.type==='subsup')found.push(a)
+  }
+  return found
+}
+function scriptAtCursor(){
+  if(!mf._mathfield)return;
+  let a=mf._mathfield.model.at(mf.position);
+  while(a){
+    if(parts.includes(a.parentBranch)&&a.parent?.type==='subsup')return [a.parent,a.parentBranch];
+    if(a.type==='subsup')return [a,a.subscript?'subscript':'superscript'];
+    a=a.parent
+  }
+}
+function isLeftScript(a){return a.leftSibling?.body?.some(t=>t.value==='\u200b')}
+function syncScript(){
+  const active=scriptAtCursor();
+  $('scriptTools').hidden=!active||!!plainMode;
+  if(!active)return;
+  const [a,part]=active,s=a.style.scriptFormat?.[part]||{};
+  for(const opt of $('scriptPart').options)opt.disabled=!a[opt.value];
+  $('scriptPart').value=part;
+  $('scriptPt').value=s.pt||'';
+  const align=s.align||(isLeftScript(a)?'right':'left');
+  for(const b of $('scriptTools').querySelectorAll('[data-align]'))b.setAttribute('aria-pressed',b.dataset.align===align)
+}
+function paintScripts(){
+  if(!mf._mathfield||!cfg)return;
+  const root=mf.shadowRoot;
+  for(const a of allScripts()){
+    const left=isLeftScript(a);
+    for(const part of parts){
+      const id=a[part]?.[0]?.id;
+      if(!id)continue;
+      const row=root.querySelector('[data-atom-id="'+id+'"]')?.closest('.ML__vlist > span');
+      if(!row||!row.closest('.ML__msubsup'))continue;
+      const content=row.lastElementChild,s=a.style.scriptFormat?.[part];
+      if(!content.dataset.normalSize)content.dataset.normalSize=content.style.fontSize||'70%';
+      row.style.textAlign=s?.align||(left?'right':'left');
+      content.style.fontSize=s?.pt?(100*s.pt/cfg.size)+'%':content.dataset.normalSize
+    }
+  }
+}
+function setScript(change){
+  const active=scriptAtCursor();if(!active)return;
+  const [atom,part]=active,format={...atom.style.scriptFormat};
+  const style=change?{...format[part],...change}:{};
+  if(style.pt||style.align)format[part]=style;else delete format[part];
+  atom.style={...atom.style,scriptFormat:format};atom.isDirty=true;
+  mf._mathfield.snapshot();mf.focus();syncScript();paintScripts()
+}
+$('scriptPt').add(new Option('自动字号',''));
+for(let i=4;i<=24;i++)$('scriptPt').add(new Option(i+' 磅',i));
+$('scriptPt').onchange=()=>setScript({pt:Number($('scriptPt').value)});
+$('scriptPart').onchange=()=>{
+  const a=scriptAtCursor()?.[0],branch=a?.[$('scriptPart').value];
+  if(!branch)return;
+  mf.focus();mf.position=mf._mathfield.model.offsetOf(branch.at(-1));syncScript()
+};
+for(const b of $('scriptTools').querySelectorAll('button')){
+  if(b.dataset.align)b.innerHTML='<span></span>'.repeat(4);
+  b.onmousedown=e=>e.preventDefault();
+  b.onclick=()=>setScript(b.dataset.align?{align:b.dataset.align}:null)
+}
+new MutationObserver(paintScripts).observe(mf.shadowRoot,{childList:true,subtree:true});
 send('ready');

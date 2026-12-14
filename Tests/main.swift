@@ -194,3 +194,57 @@ let styledRTF = try exportRTF(single, size: 12, classic: false)
 precondition(String(decoding: styledRTF, as: UTF8.self).contains(#"\f8\b1\i1\noproof {\mr\mnor \u934?"#))
 precondition((try? Formula.read(#"<math><mi data-phys="99">x</mi></math>"#)) == nil)
 print("Explicit font records and run isolation passed")
+
+// Inspect actual WMF polygon extents, including italic overhang, across every supported size.
+for last in ["f", "v", "L", "Φ", "合", "9"] {
+  let tail = try Formula.read("<math><mi>F</mi><mo>=</mo><mi>\(last)</mi></math>")
+  for size in 11...24 {
+    let preview = try Preview(Typesetter(size: size).layout(tail), size)
+    let bytes = preview.wmf
+    func u16(_ pos: Int) -> Int { Int(bytes[pos]) + 256 * Int(bytes[pos + 1]) }
+    let width = u16(10)
+    var offset = 40, lastX = 0
+    while offset + 6 <= bytes.count {
+      let length = u16(offset) + 65536 * u16(offset + 2)
+      precondition(length >= 3)
+      if u16(offset + 4) == 0x538 {
+        let start = offset + 8 + 2 * u16(offset + 6)
+        for p in stride(from: start, to: offset + 2 * length, by: 4) { lastX = max(lastX, u16(p)) }
+      }
+      offset += length * 2
+    }
+    let gap = Double(width - lastX) * preview.width / Double(width)
+    precondition(lastX > 0 && gap > 1.4)
+  }
+}
+print("84 WMF trailing-edge checks passed")
+var ordered = defaults
+ordered.commonOrder = ["preSub", "both", "frac"]
+let decoded = try JSONDecoder().decode(Settings.self, from: JSONEncoder().encode(ordered))
+precondition(decoded.commonOrder == ordered.commonOrder)
+
+let numberedFormula = try Formula.read("<math><mi>E</mi><mo>=</mo><mi>m</mi><msup><mi>c</mi><mn>2</mn></msup></math>")
+for classic in [false, true] {
+  let plain = try exportRTF(numberedFormula, size: 12, classic: classic)
+  for auto in [false, true] {
+    let number = EquationNumber(chapter: 1, section: 2, index: 3, widthMM: 145, separator: "-", brackets: "[]", automatic: auto)
+    let sample = try exportRTF(numberedFormula, size: 12, classic: classic, number: number)
+    let raw = String(decoding: sample, as: UTF8.self)
+    precondition(raw.contains(#"\tqc\tx4110\tqr\tx8220\tab "#))
+    precondition(raw.contains(#"\fldinst SEQ PhysEqC1S2 "#) == auto)
+    precondition(raw.contains("[1-2-") && (auto || raw.contains("[1-2-3]")))
+    precondition(!String(decoding: plain, as: UTF8.self).contains(#"\tqr"#))
+    func imported(_ data: Data) throws -> String? {
+      if classic { return try readObject(data) }
+      return try ImportedEquation.richText(data)?.value
+    }
+    let before = try imported(plain), after = try imported(sample)
+    precondition(before != nil && before == after)
+    try sample.write(to: URL(fileURLWithPath: ".build/numbered-\(classic)-\(auto).rtf"))
+  }
+}
+for (width, sep) in [(79, "."), (221, "-"), (150, "\\par")] {
+  let bad = EquationNumber(chapter: nil, section: nil, index: 1, widthMM: width, separator: sep, brackets: "", automatic: true)
+  precondition((try? bad.wrap("x")) == nil)
+}
+print("Numbered RTF, both formats, isolation and validation passed")

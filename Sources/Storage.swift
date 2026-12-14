@@ -45,15 +45,15 @@ extension Formula {
     var styles = [InlineStyle]()
     return try mtef(0, &styles)
   }
-  func mtef(_ level: Int, _ styles: inout [InlineStyle]) throws -> Bytes {
+  func mtef(_ level: Int, _ styles: inout [InlineStyle], _ renderer: Typesetter = Typesetter()) throws -> Bytes {
     let size = UInt8(10 + min(level, 2))
     func slot(_ node: Formula?, _ step: Int = 0) throws -> Bytes {
       guard let node else { return [1, 1] }
-      return [1, 0] + (try node.mtef(level + step, &styles)) + [0]
+      return [1, 0] + (try node.mtef(level + step, &styles, renderer)) + [0]
     }
     switch self {
     case .token(let s, let face, let local):
-      if let local {
+      if let local = local ?? (mathLetters.contains(s) ? InlineStyle.mathFace : nil) {
         if !styles.contains(local) { styles.append(local) }
         return mchar(s, -1 - styles.firstIndex(of: local)!)
       }
@@ -66,8 +66,17 @@ extension Formula {
         if "()[]{}.,:;".contains(s) { return mchar(s, 2) }
       }
       return mchar(s, face.rawValue, v)
-    case .row(let list): return try list.flatMap { try $0.mtef(level, &styles) }
+    case .row(let list): return try list.flatMap { try $0.mtef(level, &styles, renderer) }
     case .fraction(let a, let b): return try [3, 0, 11, 0, 0] + slot(a) + slot(b) + [0]
+    case .limits(let x, let low, let high):
+      let flags: UInt8 = (low == nil ? 0 : 1) | (high == nil ? 0 : 2)
+      var bytes: Bytes = [3, 0, 23, flags, 0]
+      bytes += try slot(x)
+      bytes += [min(12, size + 1)]
+      bytes += try slot(low, 1)
+      bytes += try slot(high, 1)
+      return bytes + [0, size]
+    case .hat(let x): return try [3, 0, 33, 0, 0] + slot(x) + mchar("\u{0302}", 22) + [0]
     case .vector(let x): return try [3, 0, 31, 2, 0] + slot(x) + mchar("\u{20d7}", 22) + [0]
     case .radical(let x, let n):
       var bytes: Bytes = [3, 0, 10, n == nil ? 0 : 1, 0]
@@ -75,14 +84,43 @@ extension Formula {
       bytes += [min(12, size + 1)]
       bytes += try slot(n, 1)
       return bytes + [0, size]
-    case .script(let x, let sub, let sup):
+    case .script(let x, let sub, let sup, let pair):
       let selector: UInt8 = sub == nil ? 28 : sup == nil ? 27 : 29
-      var bytes = try x.mtef(level, &styles)
-      bytes += [3, 0, selector, 0, 0, min(12, size + 1)]
-      if selector == 29 { bytes += [1, 1] }
-      bytes += try slot(sub, 1)
-      bytes += try slot(sup, 1)
-      return bytes + [0, size]
+      let small = min(12, size + 1)
+      var bytes: Bytes = pair.left ? [] : try x.mtef(level, &styles, renderer)
+      // tvSU_PRECEDES puts the script template before the scripted element.
+      bytes += [3, 0, selector, pair.left ? 1 : 0, 0, small]
+      if selector == 29 && !pair.left { bytes += [1, 1] }
+      let normal: CGFloat = pair.left ? 1 : 0
+      var difference: CGFloat = 0
+      if let sub, let sup, pair.low.fraction != normal || pair.high.fraction != normal {
+        let automatic = renderer.pointSize * (level == 0 ? 0.58 : 0.42)
+        let w1 = try renderer.layout(sub).width * (pair.low.points.map { CGFloat($0) } ?? automatic)
+        let w2 = try renderer.layout(sup).width * (pair.high.points.map { CGFloat($0) } ?? automatic)
+        difference = w2 - w1
+      }
+      func scriptSlot(_ node: Formula?, _ style: ScriptFormat, _ extra: CGFloat) throws -> Bytes {
+        guard let node else { return [1, 1] }
+        let shift = Int((max(0, extra) * (style.fraction - normal) * 32).rounded())
+        guard abs(shift) <= 32767 else { throw Issue("标注过宽，请缩短上下标") }
+        var line: Bytes = [1, 0]
+        if shift != 0 {
+          line = [1, 8]
+          if (-127...127).contains(shift) { line += [UInt8(128 + shift), 128] }
+          else { line += [128, 128] + word16(shift) + word16(0) }
+        }
+        if let pt = style.points { line += [9, 101] + word16(-32 * pt) }
+        line += try node.mtef(level + 1, &styles, renderer)
+        if style.points != nil { line.append(small) }
+        return line + [0]
+      }
+      bytes += try scriptSlot(sub, pair.low, difference)
+      bytes += try scriptSlot(sup, pair.high, -difference)
+      bytes += [0, size]
+      if pair.left { bytes += try x.mtef(level, &styles, renderer) }
+      return bytes
+    case .fence("", let x, "|"):
+      return try [3, 0, 4, 2, 0] + slot(x) + mchar("|", 22) + [0]
     case .fence(let l, let x, let r):
       guard let k: [UInt8] = ["(": [1], "{": [2], "[": [3], "|": [4]][l] else {
         throw Issue("此括号暂未支持")
@@ -109,7 +147,7 @@ extension Formula {
     pref += z("WinAllBasicCodePages")
     try fonts.validate()
     var styles = [InlineStyle]()
-    let content = try mtef(0, &styles)
+    let content = try mtef(0, &styles, Typesetter(fonts, size: pt))
     let velocityUsed = Data(content).range(of: Data(mchar("v", 9))) != nil
     // Slots 3, 8, 9 and 12 are Variable, Number, User 1 and Far East text.
     // Keep the verified four-font prefix when a velocity override isn't needed.

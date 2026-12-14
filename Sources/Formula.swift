@@ -4,6 +4,10 @@ struct Issue: Error, CustomStringConvertible {
   let description: String
   init(_ text: String) { description = text }
 }
+// These mathematical letters have single, standardized BMP code points.
+// A classic MTEF CHAR record cannot carry a supplementary Unicode scalar.
+let mathLetters = Set("ℬℰℱℋℐℒℳℛℯℊℴℓℂℍℕℙℚℝℤℏ".map(String.init))
+
 enum Face: Int {
   case normal = 1
   case upright, variable, greek, capital, symbol
@@ -14,13 +18,39 @@ enum Face: Int {
   var italic: Bool { self == .variable || self == .greek }
 }
 
+struct ScriptFormat {
+  let points: Int?
+  let alignment: String
+  init(_ element: XMLElement?, left: Bool) throws {
+    let raw = element?.attribute(forName: "data-pt")?.stringValue
+    points = raw.flatMap(Int.init)
+    alignment = element?.attribute(forName: "data-align")?.stringValue ?? (left ? "right" : "left")
+    guard raw == nil || (4...24).contains(points ?? 0),
+      ["left", "center", "right"].contains(alignment) else { throw Issue("上下标格式无效") }
+  }
+  var fraction: CGFloat { alignment == "right" ? 1 : alignment == "center" ? 0.5 : 0 }
+  var rtfSize: String { points.map { "\\fs\($0 * 2) " } ?? "" }
+}
+struct ScriptPair {
+  let left: Bool
+  let low: ScriptFormat
+  let high: ScriptFormat
+  init(_ left: Bool, _ low: XMLElement?, _ high: XMLElement?) throws {
+    self.left = left
+    self.low = try ScriptFormat(low, left: left)
+    self.high = try ScriptFormat(high, left: left)
+  }
+}
+
 indirect enum Formula {
   case token(String, Face, InlineStyle? = nil)
   case row([Formula])
   case fraction(Formula, Formula)
-  case script(Formula, Formula?, Formula?)
+  case script(Formula, Formula?, Formula?, ScriptPair)
   case radical(Formula, Formula?)
   case vector(Formula)
+  case hat(Formula)
+  case limits(Formula, Formula?, Formula?)
   case fence(String, Formula, String)
   case matrix([[Formula]])
 
@@ -71,6 +101,9 @@ indirect enum Formula {
             return .fence(l, try build(Array(children.dropFirst().dropLast())), r)
           }
         }
+        if tag == "mrow", children.count > 1, case .token("|", _, _) = children.last! {
+          return .fence("", try build(Array(children.dropLast())), "|")
+        }
         return try build(children)
       case "mi", "mn", "mo", "mtext", "ms":
         let local: InlineStyle?
@@ -89,7 +122,9 @@ indirect enum Formula {
           if s == "-" { s = "−" }
           if s == "ϕ" { s = "φ" }
           let face: Face
-          if CharacterSet.whitespaces.contains(c) {
+          if mathLetters.contains(s) {
+            face = .upright
+          } else if CharacterSet.whitespaces.contains(c) {
             s = "\u{2009}"
             face = .space
           } else if (0x3400...0x9fff).contains(n) || (0x3000...0x303f).contains(n) {
@@ -120,12 +155,33 @@ indirect enum Formula {
       case "mfrac": return try .fraction(sub(0), sub(1))
       case "msqrt": return try .radical(build(nodes.indices.map(sub)), nil)
       case "mroot": return try .radical(sub(0), sub(1))
-      case "msub", "munder": return try .script(sub(0), sub(1), nil)
-      case "msup": return try .script(sub(0), nil, sub(1))
-      case "msubsup", "munderover": return try .script(sub(0), sub(1), sub(2))
+      case "munder", "munderover":
+        let original = try sub(0)
+        let base: Formula = nodes[0].stringValue == "lim"
+          ? .row("lim".map { .token(String($0), .upright) }) : original
+        return try .limits(base, sub(1), tag == "munderover" ? sub(2) : nil)
+      case "msub":
+        return try .script(sub(0), sub(1), nil, ScriptPair(false, nodes[1], nil))
+      case "msup":
+        return try .script(sub(0), nil, sub(1), ScriptPair(false, nil, nodes[1]))
+      case "msubsup":
+        return try .script(sub(0), sub(1), sub(2), ScriptPair(false, nodes[1], nodes[2]))
+      case "mmultiscripts":
+        guard nodes.count == 4, nodes[1].localName == "mprescripts",
+          nodes[2].localName != "none" || nodes[3].localName != "none"
+        else { throw Issue("请检查左侧上下标和主体") }
+        return try .script(sub(0), nodes[2].localName == "none" ? nil : sub(2),
+          nodes[3].localName == "none" ? nil : sub(3), ScriptPair(true, nodes[2], nodes[3]))
       case "mover":
+        if e.attribute(forName: "accent")?.stringValue != "true",
+          nodes.count == 2, nodes[1].localName != "mo" {
+          return try .limits(sub(0), nil, sub(1))
+        }
+        if nodes.count == 2, ["^", "\u{0302}", "ˆ"].contains(nodes[1].stringValue ?? "") {
+          return try .hat(sub(0))
+        }
         guard nodes.count == 2, ["→", "\u{20d7}", "⟶"].contains(nodes[1].stringValue ?? "") else {
-          throw Issue("目前上方重音仅支持矢量箭头")
+          throw Issue("上方重音支持矢量箭头和单位向量帽")
         }
         return try .vector(sub(0))
       case "mfenced":
@@ -178,6 +234,16 @@ indirect enum Formula {
     case .row(let items): return items.map { $0.word(fonts) }.joined()
     case .fraction(let a, let b):
       return #"{\mf{\mfPr\#(ctrl)}{\mnum\#(a.word(fonts))}{\mden\#(b.word(fonts))}}"#
+    case .limits(let x, let lower, let upper):
+      var body = x.word(fonts)
+      if let lower {
+        body = #"{\mlimLow{\mlimLowPr\#(ctrl)}{\me\#(body)}{\mlim\#(lower.word(fonts))}}"#
+      }
+      if let upper {
+        body = #"{\mlimUpp{\mlimUppPr\#(ctrl)}{\mlim\#(upper.word(fonts))}{\me\#(body)}}"#
+      }
+      return body
+    case .hat(let x): return #"{\macc{\maccPr{\mchr \u770?}\#(ctrl)}{\me\#(x.word(fonts))}}"#
     case .vector(let x): return #"{\macc{\maccPr{\mchr \u8407?}\#(ctrl)}{\me\#(x.word(fonts))}}"#
     case .radical(let x, let n):
       return
@@ -185,10 +251,15 @@ indirect enum Formula {
     case .fence(let l, let x, let r):
       return
         #"{\md{\mdPr{\mbegChr \#(rtfText(l))}{\mendChr \#(rtfText(r))}\#(ctrl)}{\me\#(x.word(fonts))}}"#
-    case .script(let x, let b, let t):
+    case .script(let x, let b, let t, let pair):
+      if pair.left {
+        let low = b.map { pair.low.rtfSize + $0.word(fonts) } ?? ""
+        let high = t.map { pair.high.rtfSize + $0.word(fonts) } ?? ""
+        return #"{\msPre{\msPrePr\#(ctrl)}{\msub\#(low)}{\msup\#(high)}{\me\#(x.word(fonts))}}"#
+      }
       let k = b == nil ? "msSup" : t == nil ? "msSub" : "msSubSup"
-      let low = b.map { "{\\msub" + $0.word(fonts) + "}" } ?? ""
-      let high = t.map { "{\\msup" + $0.word(fonts) + "}" } ?? ""
+      let low = b.map { "{\\msub" + pair.low.rtfSize + $0.word(fonts) + "}" } ?? ""
+      let high = t.map { "{\\msup" + pair.high.rtfSize + $0.word(fonts) + "}" } ?? ""
       return "{\\\(k){\\\(k)Pr\(ctrl)}{\\me\(x.word(fonts))}\(low)\(high)}"
     case .matrix(let rows):
       let parts = rows.map { r in "{\\mmr" + r.map { "{\\me" + $0.word(fonts) + "}" }.joined() + "}"
@@ -207,7 +278,7 @@ func rtfText(_ value: String) -> String {
 }
 func rtf(_ contents: String, _ size: Int, _ fonts: FontProfile = FontProfile()) -> Data {
   // Only an explicit run requests the extra font records.
-  let inline = contents.hasPrefix(#"{\mmath"#)
+  let inline = contents.contains(#"{\mmath"#)
     && (contents.contains(#"\b0\i"#) || contents.contains(#"\b1\i"#))
   let table = fonts.table + (inline ? FontProfile.inlineTable : "")
   return Data(

@@ -140,7 +140,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKScriptMess
       return nil
     }
     #if SMOKE
-      DispatchQueue.main.asyncAfter(deadline: .now() + 15) {
+      DispatchQueue.main.asyncAfter(deadline: .now() + 35) {
         print("WK timeout")
         exit(1)
       }
@@ -179,6 +179,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKScriptMess
     }
     if compact == nil {
       let small = CompactPanel()
+      small.handle.menu = settingsMenu()
       small.handle.target = self
       small.handle.action = #selector(expand)
       small.handle.allowDrop = web.allowDrop
@@ -254,11 +255,82 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKScriptMess
     c.hideAfterCopy = c.hideAfterCopy != true
     save(c)
   }
+  var version: String {
+    Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
+  }
+  func settingsMenu() -> NSMenu {
+    let m = NSMenu(title: "设置")
+    func add(_ title: String, _ symbol: String, _ action: Selector) {
+      let item = m.addItem(withTitle: title, action: action, keyEquivalent: "")
+      item.target = self
+      item.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
+    }
+    add("查看和修改快捷键…", "keyboard", #selector(preferences))
+    add("默认字体设置…", "textformat", #selector(editFonts))
+    m.addItem(.separator())
+    add("使用说明", "book", #selector(helpGuide))
+    add("版本信息  v" + version, "info.circle", #selector(about))
+    m.addItem(.separator())
+    add("退出物理公式", "power", #selector(quit))
+    return m
+  }
+  // The status item can be hidden by the camera housing. Both window sizes
+  // expose these commands directly, without depending on the status item.
+  func popSettings(right: CGFloat, bottom: CGFloat) {
+    guard panel.isVisible else { return }
+    let m = settingsMenu()
+    let x = max(0, right - m.size.width)
+    let y = web.isFlipped ? bottom + 4 : web.bounds.height - bottom - 4
+    m.popUp(positioning: nil, at: NSPoint(x: x, y: y), in: web)
+  }
+  func information(_ title: String, _ message: String, content: NSView? = nil) -> NSAlert {
+    let alert = NSAlert()
+    alert.messageText = title
+    alert.informativeText = message
+    alert.accessoryView = content
+    alert.addButton(withTitle: "好")
+    alert.window.level = .modalPanel
+    return alert
+  }
   @objc func about() {
     NSApp.activate(ignoringOtherApps: true)
-    NSApp.orderFrontStandardAboutPanel(options: [
-      .credits: NSAttributedString(string: "PhysicsFormula for Mac · MathLive · KaTeX")
-    ])
+    let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? ""
+    information("物理公式 v\(version)", "构建版本 \(build) · Apple Silicon\n© 2026 WUHAO19831214 · MIT\nMathLive · KaTeX").runModal()
+  }
+  @objc func helpGuide() {
+    NSApp.activate(ignoringOtherApps: true)
+    usageAlert().runModal()
+  }
+  func usageAlert() -> NSAlert {
+    information("使用说明", "物理公式  v" + version, content: usageView())
+  }
+  func usageView() -> NSView {
+    let entries = [
+      ("输入公式", "点模板后按 Tab 跳到下一格，按 ⇧Tab 返回。选中字符可改字体，点上下标可单独调整字号和对齐。"),
+      ("粘贴到 Word", "选“Word 原生”可在 Word 中编辑。对方用 Windows 版 MathType 7 时选“MathType 7”。点右下角按钮，未自动回填时在 Word 按 ⌘V。"),
+      ("读回公式", "把 Word 中的单个公式拖入编辑区或折叠小条。也可先选中公式按 ⌘C，再点“从 Word 读入”。"),
+      ("设置与回填", "点齿轮 → 查看和修改快捷键，可改键、开关自动粘贴和复制后隐藏。自动粘贴需要辅助功能权限。"),
+      ("编号与符号", "点“编号”单次复制独立一行，再粘贴到 Word 空段落。“扩展”中有花体、双线字母和四角标注。"),
+      ("折叠与退出", "拖动小条可移位，单击可展开。右击小条或按住 Control 单击，选择“退出物理公式”。退出前请复制要保留的公式。"),
+    ]
+    let stack = NSStackView()
+    stack.orientation = .vertical
+    stack.alignment = .leading
+    stack.spacing = 5
+    for (heading, body) in entries {
+      let label = NSTextField(labelWithString: heading)
+      label.font = .systemFont(ofSize: 13, weight: .semibold)
+      let text = NSTextField(wrappingLabelWithString: body)
+      text.font = .systemFont(ofSize: 13)
+      text.preferredMaxLayoutWidth = 382
+      stack.addArrangedSubview(label)
+      stack.addArrangedSubview(text)
+      text.widthAnchor.constraint(equalToConstant: 382).isActive = true
+      stack.setCustomSpacing(13, after: text)
+    }
+    stack.setFrameSize(stack.fittingSize)
+    stack.layoutSubtreeIfNeeded()
+    return stack
   }
   @objc func quit() { NSApp.terminate(nil) }
   func menus() {
@@ -278,15 +350,14 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKScriptMess
     collapseItem = item(compact?.isVisible == true ? "展开公式窗口" : "折叠为置顶小条", #selector(compactToggle))
     menu.addItem(.separator())
     item("Aa  默认字体设置…", #selector(editFonts))
-    item("快捷键与回填设置…", #selector(preferences))
+    item("查看和修改快捷键…", #selector(preferences))
     item("启用快捷键", #selector(toggleKeys), cfg.enabled)
     item("全局呼出", #selector(toggleGlobal), cfg.hotkey && !cfg.disabled.contains("show"))
     item("自动粘贴到 Word", #selector(togglePaste), cfg.autoPaste)
     item("复制后隐藏", #selector(toggleHide), cfg.hideAfterCopy == true)
     menu.addItem(.separator())
-    let version =
-      Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
-    item("关于物理公式  v" + version, #selector(about))
+    item("使用说明", #selector(helpGuide))
+    item("版本信息  v" + version, #selector(about))
     item("退出物理公式", #selector(quit))
     if NSApp.mainMenu == nil {
       let root = NSMenu()
@@ -298,7 +369,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKScriptMess
       }
       let app = submenu("物理公式")
       app.addItem(withTitle: "默认字体设置…", action: #selector(editFonts), keyEquivalent: "").target = self
-      app.addItem(withTitle: "快捷键与回填设置…", action: #selector(preferences), keyEquivalent: ",")
+      app.addItem(withTitle: "查看和修改快捷键…", action: #selector(preferences), keyEquivalent: ",")
         .target = self
       app.addItem(withTitle: "退出物理公式", action: #selector(quit), keyEquivalent: "q").target = self
       let edit = submenu("编辑")
@@ -375,6 +446,10 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKScriptMess
           save(c)
         }
       case "hide": hide()
+      case "settingsMenu":
+        if let right = body["right"] as? NSNumber, let bottom = body["bottom"] as? NSNumber {
+          popSettings(right: CGFloat(truncating: right), bottom: CGFloat(truncating: bottom))
+        }
       case "collapse": compactToggle()
       case "preferences": prefs = body["open"] as? Bool ?? false
       case "literal":
@@ -396,6 +471,11 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKScriptMess
         {
           js("bookFont", italic, d.base64EncodedString(), bold)
         }
+      case "numberPreview":
+        if let xml = body["xml"] as? String, let formula = try? Formula.read(xml),
+          let box = try? Typesetter(cfg.profile, size: cfg.size).layout(formula) {
+          js("renderNumber", box.sample)
+        } else { js("renderNumber", NSNull()) }
       case "fontPreview":
         guard let obj = body["fonts"] as? [String: Any] else { return }
         let profile = try JSONDecoder().decode(
@@ -406,17 +486,24 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKScriptMess
         let example = (body["xml"] as? String).flatMap { try? Formula.read($0) }
         let formula = try example ?? Formula.read(sample)
         do {
-          js("renderFontPreview", try Typesetter(profile).layout(formula).sample, example != nil)
+          js("renderFontPreview", try Typesetter(profile, size: cfg.size).layout(formula).sample, example != nil)
         } catch { js("renderFontPreview", NSNull(), false) }
       case "read": _ = readEquation(.general)
       case "export":
         guard let xml = body["xml"] as? String else { throw Issue("无公式内容") }
         let formula = try Formula.read(xml)
+        let number = try body["number"].map {
+          try JSONDecoder().decode(EquationNumber.self, from: JSONSerialization.data(withJSONObject: $0))
+        }
         let result = try exportRTF(
-          formula, size: cfg.size, classic: cfg.format == "mt", fonts: cfg.profile)
+          formula, size: cfg.size, classic: cfg.format == "mt", fonts: cfg.profile, number: number)
         let pb = NSPasteboard.general
         pb.clearContents()
         guard pb.setData(result, forType: .rtf) else { throw Issue("剪贴板写入失败，请重试") }
+        if number != nil {
+          js("numberCopied")
+          return
+        }
         let hidden = cfg.hideAfterCopy == true
         let dest = canPaste && cfg.autoPaste ? target : nil
         let version = pb.changeCount

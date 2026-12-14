@@ -4,11 +4,13 @@
 
 在 Mac 上编写中文物理讲义、试卷和教案时，用悬浮窗输入公式，再贴进 Microsoft Word。可选择 **Word 原生公式**，或生成方便 Windows 同事用 **经典 MathType 7** 继续编辑的嵌入对象。Mac 端无需安装 MathType。
 
-v0.3.0 新增选区字体工具栏，修复了从 Word 读回部分长公式时的解析问题。
+## v0.5.0 · 2026-12-14
 
-**[下载 v0.3.0 · Apple Silicon](https://github.com/WUHAO19831214/PhysicsFormula-Mac/releases/download/v0.3.0/PhysicsFormula-Mac-v0.3.0-arm64.dmg)**　·　[版本与校验文件](https://github.com/WUHAO19831214/PhysicsFormula-Mac/releases/tag/v0.3.0)　·　[源码构建](#从源码构建)　·　[反馈问题](https://github.com/WUHAO19831214/PhysicsFormula-Mac/issues)
+**[下载安装包 · Apple Silicon](https://github.com/WUHAO19831214/PhysicsFormula-Mac/releases/download/v0.5.0/PhysicsFormula-Mac-v0.5.0-arm64.dmg)**　·　[图文使用说明（Word）](https://github.com/WUHAO19831214/PhysicsFormula-Mac/releases/download/v0.5.0/PhysicsFormula-Guide-v0.5.0.docx)　·　[历次更新图解（Word）](https://github.com/WUHAO19831214/PhysicsFormula-Mac/releases/download/v0.5.0/PhysicsFormula-History-v0.5.0.docx)
 
-<img src="docs/images/editor.png" width="678" alt="主编辑区展示速度公式，顶部有输出格式、字体、字号、快捷键和折叠按钮">
+[在线阅读全部版本图解](CHANGELOG.md)　·　[发行页与校验文件](https://github.com/WUHAO19831214/PhysicsFormula-Mac/releases/tag/v0.5.0)　·　[源码构建](#从源码构建)　·　[反馈问题](https://github.com/WUHAO19831214/PhysicsFormula-Mac/issues)
+
+<img src="docs/images/editor.png" width="678" alt="主编辑区展示速度公式，顶部有输出格式、字体、字号、设置齿轮和折叠按钮">
 
 ## 安装
 
@@ -25,9 +27,31 @@ v0.3.0 新增选区字体工具栏，修复了从 Word 读回部分长公式时�
 把发行页上的 DMG 和对应的 .sha256 文件下载到同一目录，在该目录运行以下命令。结果应显示 OK。校验值用来核对下载内容，不能代替开发者签名。
 
 ```sh
-shasum -a 256 -c PhysicsFormula-Mac-v0.3.0-arm64.dmg.sha256
+shasum -a 256 -c PhysicsFormula-Mac-v0.5.0-arm64.dmg.sha256
 ```
 </details>
+
+## 公式编号与扩展符号
+
+- 新增独立的“编号”按钮。可复制含居中公式、右侧编号的一行，支持固定值和 Word SEQ 域、章号、节号、分隔符、括号与正文宽度。日常行内复制和快捷键保持原用法。
+- “扩展”提供四角上下标、12 个花体字母、7 个双线字母、ℏ、量词和逻辑符号。“运算”和“关系”补充 ⊕、⊗、⊙、∮、∅、⊃、⊇、⇐。
+
+### 在 Word 中给公式编号
+
+点底部 **编号**。章和节可手填或留空。正文宽度按纸张宽度减去左右页边距填写。点 **复制带编号公式**，到桌面版 Word 的 .docx 空白段落保留源格式粘贴。本次只复制，窗口保持打开。需要行内公式时直接按 ⌘ 回车。
+
+![独立公式的编号方式与宽度设置](docs/images/numbered.png)
+
+- 选择 **Word 自动编号** 后，相同章和节共用一个序列。预览序号仅供显示。增删、粘贴或移动公式后，选中相关段落，在 Word 执行 **更新域**。固定编号不会参与重排。工具不读取章节标题，不管理交叉引用，不批量改号。
+- 先粘到旧式 RTF 再另存可能使 Word 原生公式变为预览。请直接粘进 .docx。过长公式和窄栏需检查换行、缩进和制表位。
+
+### 四角上下标和特殊字母
+
+在 **扩展** 第一行最右侧点四角模板，用 Tab 依次填写左下、左上、主体、右下、右上。先选中主体可跳过中间一格。每个角标仍能单独设置字号和对齐。花体和双线字母按字符插入，仅提供面板上的常用字形。
+
+![扩展符号与四角模板](docs/images/expanded.png)
+
+已通过 204 项编辑与导出测试、84 项边缘检查。Mac Word 已实测两种格式粘贴进 .docx 后更新域、保存，Windows MathType 7 仍需复测新版结构。
 
 ## 在 Word 中写入第一条公式
 
@@ -63,7 +87,7 @@ shasum -a 256 -c PhysicsFormula-Mac-v0.3.0-arm64.dmg.sha256
 
 选中 v0 中的 0，按 **x₂** 转成下标。选中 t2 中的 2，按 **x²** 转成上标。光标放在底数后按这两个按钮会插入空槽。
 
-在字体下拉框底部、键盘设置页或 **ƒx** 菜单中选择 **默认字体设置**，修改五类默认字体。点击“当前 ⇄ 示例”比较两条公式的字形，点“应用”保存。默认规则不会覆盖手动指定的字符。已插入文档的公式保持原样。
+在字体下拉框底部、快捷键设置页或 **ƒx** 菜单中选择 **默认字体设置**，修改五类默认字体。点击“当前 ⇄ 示例”比较两条公式的字形，点“应用”保存。默认规则不会覆盖手动指定的字符。已插入文档的公式保持原样。
 
 <img src="docs/images/fonts.png" width="610" alt="五类默认字体设置与当前公式字形预览">
 
@@ -85,9 +109,11 @@ shasum -a 256 -c PhysicsFormula-Mac-v0.3.0-arm64.dmg.sha256
 
 <img src="docs/images/compact.png" width="120" alt="绿色置顶小条与展开按钮">
 
+**退出程序**　点右上角齿轮 → **退出物理公式**。已折叠时，右击绿色小条或按住 Control 单击，选择最后一项即可退出。齿轮菜单中的 **使用说明** 可离线查看。
+
 点右上角 **折叠**，把小条拖到屏幕边上。单击 **展开** 回到原槽位。折叠可保留公式和撤销记录，退出前请复制需要保存的公式。复制后默认保持窗口打开，若想自动收起，可勾选 **ƒx → 复制后隐藏**。
 
-点右上角键盘按钮，或从 **ƒx → 快捷键与回填设置** 查看、停用或修改按键。除呼出键外，编辑快捷键只在本工具内生效。软件会检查重复组合和部分系统保留键。若其他程序拦截按键，可在这里改键。
+从右上角齿轮或折叠小条的右键菜单选择 **查看和修改快捷键**，即可查看、停用或修改按键。除呼出键外，编辑快捷键只在本工具内生效。软件会检查重复组合和部分系统保留键。若其他程序拦截按键，可在这里改键。
 
 <img src="docs/images/shortcuts.png" width="610" alt="快捷键与回填面板，显示全局呼出、复制后隐藏、自动粘贴与各组合键">
 
@@ -105,6 +131,20 @@ shasum -a 256 -c PhysicsFormula-Mac-v0.3.0-arm64.dmg.sha256
 | 方向键 / Esc | 在结构内移动 / 取消当前操作或收起窗口 |
 
 **可选的自动回填**　从 Word 呼出工具，开启“自动粘贴到 Word”并在系统设置中授予辅助功能权限后，程序才会尝试向 Word 发送粘贴。请先看是否已插入，避免重复粘贴。没有权限时使用手动粘贴即可。此版本尚未完整验证授权后的自动回填。
+
+## 版本历史
+
+[查看全部更新前后对比与操作截图](CHANGELOG.md)
+
+| 版本 | 内容 | Word 图解页码 |
+| --- | --- | --- |
+| v0.5.0 | 独立公式编号、四角上下标、花体和双线字母 | 2–3 |
+| v0.4.1 | 设置齿轮与折叠后退出 | 4 |
+| v0.4.0 | 左右标注、常用排序、微积分、矩阵与末字修复 | 5–7 |
+| v0.3.0 | 选区字体与 Word 长公式读回 | 8 |
+| v0.2.1 | 修复已填满的上下标误报空槽 | 9 |
+| v0.2.0 | 首个公开版、中文下标与两种输出 | 10 |
+| v0.1.1 | 公开发布前的试用构建 | 11 |
 
 ## 常见问题
 

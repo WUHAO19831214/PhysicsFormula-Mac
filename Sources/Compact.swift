@@ -22,7 +22,8 @@ final class CompactPanel: NSPanel {
     handle.isBordered = false
     handle.title = "展开物理公式"
     handle.setAccessibilityLabel("展开物理公式")
-    handle.toolTip = "单击展开 · 拖动调整位置 · 可拖入 Word 公式"
+    handle.toolTip = "单击展开 · 右击设置与退出 · 可移动或拖入 Word 公式"
+    handle.setAccessibilityHelp("右击或按住 Control 单击打开设置，可直接退出物理公式")
   }
 
   static func position(_ window: NSWindow, at corner: NSPoint, in screen: NSScreen?) {
@@ -40,7 +41,15 @@ final class CompactHandle: NSButton {
   var receive: (NSPasteboard) -> Bool = { _ in false }
   private var accepting = false { didSet { if accepting != oldValue { needsDisplay = true } } }
   override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+  override func rightMouseDown(with event: NSEvent) {
+    guard let menu else { return super.rightMouseDown(with: event) }
+    NSMenu.popUpContextMenu(menu, with: event, for: self)
+  }
   override func mouseDown(with event: NSEvent) {
+    if event.modifierFlags.contains(.control), menu != nil {
+      rightMouseDown(with: event)
+      return
+    }
     guard let window else { return }
     let start = window.convertPoint(toScreen: event.locationInWindow)
     let origin = window.frame.origin

@@ -4,6 +4,7 @@ import Carbon
 struct Settings: Codable {
   var enabled, hotkey, autoPaste: Bool
   var hideAfterCopy: Bool?  // nil in older profiles means keep the panel visible.
+  var commonOrder: [String]?
   var format: String
   var size: Int
   var fonts: FontProfile?

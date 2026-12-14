@@ -74,6 +74,22 @@ private struct Group {
       let attr = local.map { " data-phys=\"\($0.id)\"" } ?? ""
       return "<" + tag + attr + ">" + escaped(text) + "</" + tag + ">"
     case "mf": return try "<mfrac>" + slot("mnum") + slot("mden") + "</mfrac>"
+    case "mlimLow": return try "<munder>" + slot("me") + slot("mlim") + "</munder>"
+    case "mlimUpp":
+      if let content = child("me"), content.children.count == 1,
+        let below = content.child("mlimLow"), let base = below.child("me"),
+        let lower = below.child("mlim") {
+        return try "<munderover><mrow>" + base.xml() + "</mrow><mrow>" + lower.xml()
+          + "</mrow>" + slot("mlim") + "</munderover>"
+      }
+      return try "<mover>" + slot("me") + slot("mlim") + "</mover>"
+    case "msPre":
+      func pre(_ key: String) throws -> String {
+        guard let node = child(key), !(try node.xml()).isEmpty else { return "<none/>" }
+        return try slot(key)
+      }
+      return try "<mmultiscripts>" + slot("me") + "<mprescripts/>" + pre("msub") + pre("msup")
+        + "</mmultiscripts>"
     case "msSup", "msSub", "msSubSup":
       let tag = ["msSup": "msup", "msSub": "msub", "msSubSup": "msubsup"][name]!
       var content = try slot("me")
@@ -82,8 +98,11 @@ private struct Group {
       return "<" + tag + ">" + content + "</" + tag + ">"
     case "macc":
       guard let mark = child("maccPr")?.child("mchr")?.text,
-        ["→", "\u{20d7}"].contains(mark)
+        ["→", "\u{20d7}", "\u{0302}", "^", "ˆ"].contains(mark)
       else { throw unsupported }
+      if ["\u{0302}", "^", "ˆ"].contains(mark) {
+        return try "<mover>" + slot("me") + "<mo>^</mo></mover>"
+      }
       return try "<mover>" + slot("me") + "<mo>→</mo></mover>"
     case "mrad":
       let index = try child("mdeg")?.xml() ?? ""
@@ -93,7 +112,7 @@ private struct Group {
       let props = child("mdPr")
       let l = props?.child("mbegChr")?.text ?? "("
       let r = props?.child("mendChr")?.text ?? ")"
-      guard ["(": ")", "[": "]", "{": "}", "|": "|"][l] == r || (l == "{" && r.isEmpty)
+      guard ["(": ")", "[": "]", "{": "}", "|": "|"][l] == r || (l == "{" && r.isEmpty) || (l.isEmpty && r == "|")
       else { throw unsupported }
       return try "<mfenced open=\"\(l)\" close=\"\(r)\">" + slot("me") + "</mfenced>"
     case "mm", "meqArr":
@@ -103,7 +122,7 @@ private struct Group {
         return try "<mtr>" + cells.map { try "<mtd>" + $0.xml() + "</mtd>" }.joined() + "</mtr>"
       }.joined()
       return "<mtable>" + table + "</mtable>"
-    case "moMath", "me", "msub", "msup", "mnum", "mden", "mdeg", "":
+    case "moMath", "mlim", "me", "msub", "msup", "mnum", "mden", "mdeg", "":
       // Word sometimes leaves the last character in a plain formatting group.
       if !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
         guard name.isEmpty, children.isEmpty else { throw unsupported }

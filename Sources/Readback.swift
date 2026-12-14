@@ -238,9 +238,12 @@ private struct Reader {
     if opt == 4 { _ = try take() } else if opt != 0 { throw invalid }
     guard n >= 32, let scalar = UnicodeScalar(n) else { throw invalid }
     let s = String(scalar)
+    if mathLetters.contains(s), face >= 0 || (styles.indices.contains(-face - 1) && (styles[-face - 1] == nil || styles[-face - 1] == .mathFace)) {
+      return "\\text{" + s + "}"
+    }
     if face == 24 { return "\\," }
     if face == 22 {
-      guard "()[]{}|\u{20d7}→".unicodeScalars.contains(scalar) else { throw invalid }
+      guard "()[]{}|\u{20d7}→\u{0302}^".unicodeScalars.contains(scalar) else { throw invalid }
       return s
     }
     if let escaped = [
@@ -268,6 +271,10 @@ private struct Reader {
     switch try take() {
     case 1: return ""
     case 0: return try line(d + 1)
+    case 8:
+      let dx = try take(), dy = try take()
+      if dx == 128 && dy == 128 { for _ in 0..<4 { _ = try take() } }
+      return try line(d + 1)
     default: throw invalid
     }
   }
@@ -278,6 +285,10 @@ private struct Reader {
       switch try take() {
       case 0: return result
       case 10...14: continue
+      case 9:
+        try expect(101)
+        _ = try take()
+        _ = try take()
       case 8: try fontStyle()
       case 2: result += try char()
       case 3:
@@ -286,6 +297,11 @@ private struct Reader {
         let v = try take()
         try expect(0)
         switch kind {
+        case 4 where v == 2:
+          let body = try slot(d)
+          try expect(2)
+          guard try char() == "|" else { throw invalid }
+          result += "\\left." + body + "\\right|"
         case 1...4:
           let body = try slot(d)
           try expect(2)
@@ -307,13 +323,36 @@ private struct Reader {
           let index = try slot(d)
           result += "\\sqrt" + (index.isEmpty ? "" : "[" + index + "]") + "{" + x + "}"
         case 11: result += try "\\frac{" + slot(d) + "}{" + slot(d) + "}"
+        case 23:
+          let base = try slot(d)
+          guard try (10...14).contains(take()) else { throw invalid }
+          let low = try slot(d), high = try slot(d)
+          guard !base.isEmpty, !low.isEmpty || !high.isEmpty else { throw invalid }
+          let operatorName = ["\\sum ": "\\sum", "\\prod ": "\\prod",
+                              "\\mathrm{l}\\mathrm{i}\\mathrm{m}": "\\lim"][base]
+          if let name = operatorName {
+            result += name + "\\limits"
+            if !low.isEmpty { result += "_{" + low + "}" }
+            if !high.isEmpty { result += "^{" + high + "}" }
+          } else {
+            let under = low.isEmpty ? base : "\\underset{" + low + "}{" + base + "}"
+            result += high.isEmpty ? under : "\\overset{" + high + "}{" + under + "}"
+          }
         case 27...29:
           guard try (10...14).contains(take()) else { throw invalid }
-          if kind == 29 { _ = try slot(d) }
+          guard v == 0 || v == 1 else { throw invalid }
+          if v == 1 { result += "{\\text{\u{200b}}}" }
+          // Accept the additional empty slot emitted by earlier right-side templates.
+          if kind == 29 && data[pos...].starts(with: [1, 1]) { _ = try slot(d) }
           let low = try slot(d)
           let high = try slot(d)
           if !low.isEmpty { result += "_{" + low + "}" }
           if !high.isEmpty { result += "^{" + high + "}" }
+        case 33:
+          guard v == 0 else { throw invalid }
+          result += try "\\hat{" + slot(d) + "}"
+          try expect(2)
+          guard try ["^", "\u{0302}"].contains(char()) else { throw invalid }
         case 31:
           guard v == 2 else { throw invalid }
           result += try "\\vec{" + slot(d) + "}"
@@ -339,7 +378,7 @@ private struct Reader {
         }
         try expect(0)
         result +=
-          "\\begin{array}{" + (c == 3 ? "rcl" : String(repeating: "c", count: c)) + "}"
+          "\\begin{array}{" + (c == 3 && rows.allSatisfy({ $0.contains("&=&") }) ? "rcl" : String(repeating: "c", count: c)) + "}"
           + rows.joined(separator: "\\\\") + "\\end{array}"
       default: throw invalid
       }

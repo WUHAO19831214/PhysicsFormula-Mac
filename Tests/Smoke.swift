@@ -45,6 +45,15 @@ private func testDrop(_ web: EquationView) throws {
     board.clearContents()
     board.setData(mt, forType: .rtf)
   }
+  let commands = delegate.settingsMenu().items.filter { !$0.isSeparatorItem }
+  try expect(commands.map(\.action) == [
+    #selector(App.preferences), #selector(App.editFonts), #selector(App.helpGuide),
+    #selector(App.about), #selector(App.quit),
+  ], "settings commands")
+  try expect(commands.allSatisfy { $0.target === delegate && $0.image != nil },
+    "settings actions and icons")
+  try expect(commands[3].title.contains(delegate.version) && commands.last?.title == "退出物理公式",
+    "version and direct exit")
   let mini = CompactPanel()
   mini.handle.allowDrop = { true }
   mini.handle.receive = { board in
@@ -97,6 +106,9 @@ func smoke(_ web: EquationView) {
     if(!$('dropHint').hidden||!$('status').textContent.includes('图片')||!mf.value.includes('frac'))throw Error('drop failed '+mf.value);
     action('undo');
     if(!mf.value.includes('合')||mf.value.includes('frac'))throw Error('undo '+mf.value);
+    if($('settings').title!=='设置'||$('settings').getAttribute('aria-haspopup')!=='menu'||
+       $('settings').onclick!==showSettings||$('collapse').oncontextmenu!==showSettings)
+      throw Error('settings entry points');
     const current=mf.value;
     result(true,'',false);
     if(lastSubmitted||busy||mf.value!==current)throw Error('stay open');
@@ -184,6 +196,78 @@ func smoke(_ web: EquationView) {
     mf.setValue('v9');mf.executeCommand('selectAll');$('bold').click();
     if(!xml().includes('data-phys="7">v')||!xml().includes('data-phys="1">9'))throw Error('mixed '+mf.value+xml());
     if(JSON.stringify(cfg.fonts)!==defaultProfile)throw Error('changed defaults');
+    const order=commonItems(),originalSave=save;
+    if(order.length!==27||$('symbols').lastElementChild.id!=='orderButton')throw Error('common tools layout');
+    save=()=>render();
+    $('orderButton').click();$('arrange').click();
+    const from=$('symbols').children[0],dest=$('symbols').children[26].getBoundingClientRect();
+    from.dispatchEvent(new MouseEvent('mousedown',{bubbles:true}));
+    document.dispatchEvent(new MouseEvent('mousemove',{clientX:dest.left+10,clientY:dest.top+10}));
+    document.dispatchEvent(new MouseEvent('mouseup'));$('orderButton').click();
+    if(arranging||commonItems().at(-1)!==order[0]||commonItems()[0]!==order[1])throw Error('cross row sort');
+    $('orderButton').click();$('resetOrder').click();
+    if(commonItems().join()!==order.join())throw Error('restore order');
+    save=originalSave;
+    resetForTyping();action('preBoth');typeLetter('6');
+    if($('scriptTools').hidden||$('scriptPart').value!=='subscript')throw Error('subscript toolbar');
+    $('scriptPt').value=7;$('scriptPt').onchange();
+    document.querySelector('[data-align=center]').click();step(false);typeLetter('1');typeLetter('4');
+    $('scriptPt').value=9;$('scriptPt').onchange();step(false);typeLetter('C');
+    if(!xml().includes('data-pt="7" data-align="center"')||!xml().includes('data-pt="9"'))throw Error('lost size '+xml());
+    get('pre both');
+    for(const [id,name] of [['preSub','low'],['preSup','high']]){
+      mf.setValue('C');mf.executeCommand('selectAll');action(id);typeLetter('6');get('pre '+name)
+    }
+    resetForTyping();action('preBoth');typeLetter('6');step(false);typeLetter('1');typeLetter('4');
+    let incomplete=false;try{xml()}catch{incomplete=true}
+    if(!incomplete)throw Error('accepted missing nucleus');
+    step(false);typeLetter('C');action('sup');typeLetter('2');get('pre charge');
+    mf.setValue('x_{12}^3');selectChar('3');setScript({pt:8,align:'right'});
+    get('right custom');
+    $('scriptPart').value='subscript';$('scriptPart').onchange();setScript({pt:6,align:'center'});
+    if(!xml().includes('data-pt="6"')||!xml().includes('data-pt="8"'))throw Error('change slot '+xml());
+    $('scriptReset').click();
+    if(xml().includes('data-pt="6"')||!xml().includes('data-pt="8"'))throw Error('reset slot '+xml());
+    action('undo');if(!xml().includes('data-pt="6"'))throw Error('undo slot '+xml());
+    resetForTyping();action('unitvec');typeLetter('e');get('hat');
+    mf.setValue('x');mf.executeCommand('selectAll');action('unitvec');get('hat selected');
+    mf.setValue('\\frac{x^2}{2}');mf.executeCommand('selectAll');action('evaluate');
+    typeLetter('0');step(false);typeLetter('2');get('evaluate');
+    resetForTyping();action('evaluate');typeLetter('x');step(false);typeLetter('a');step(false);typeLetter('b');get('evaluate blank');
+    for(const [op,content] of [['sumLimits','1ni'],['productLimits','1ni'],['limit','x0x'],['overUnder','Xab'],['det','abcd']]){
+      resetForTyping();action(op);
+      for(const c of content){typeLetter(c);if(mf.value.includes('placeholder'))step(false)}
+      get('operator '+op);
+    }
+    for(const kind of ['vmatrix','pmatrix','bmatrix','matrix']){
+      resetForTyping();action('matrixOptions');$('gridKind').value=kind;
+      $('gridRows').value=3;$('gridCols').value=2;$('gridInsert').click();
+      const n=kind==='vmatrix'?9:6;
+      for(let i=1;i<=n;i++){typeLetter(String(i));if(i<n)step(false)}
+      get('operator '+kind)
+    }
+    mf.setValue('\\hat{e}_x+\\hat{e}_y');get('operator vectors');
+    mf.setValue('\\int_{0}^{2}x\\,\\mathrm{d}x=\\left.\\frac{x^2}{2}\\right|_{0}^{2}=2');get('operator integral');
+    for(const chosen of [false,true]){
+      resetForTyping();
+      if(chosen){mf.setValue('X');mf.executeCommand('selectAll')}
+      action('fourScripts');
+      for(const c of chosen?'2314':'23X14'){typeLetter(c);if(c!=='4')step(false)}
+      get('corners '+chosen)
+    }
+    for(const id of specialLetters){resetForTyping();action(id);get('math letter '+id)}
+    mf.setValue('\\text{ℒ}=T-V\\qquad x\\in\\text{ℝ}');get('special sample');
+    mf.setValue('\\text{ℬℰℱℋℐℒℳℛℯℊℴℓ}');get('script sample');
+    mf.setValue('\\text{ℂℍℕℙℚℝℤℏ}');get('double sample');
+    mf.setValue('E=mc^2');
+    const unnumbered=xml();
+    openNumber();
+    $('numChapter').value=1;$('numSection').value=2;$('numIndex').value=3;
+    $('numBrackets').value='[]';showNumber();
+    if($('numberPanel').hidden||$('numberLabel').textContent!=='[1.2.3]'||$('numberCopy').disabled)throw Error('number panel');
+    $('numSection').value=0;showNumber();
+    if(!$('numberCopy').disabled)throw Error('invalid section');
+    closeNumber();if(xml()!==unnumbered)throw Error('number changed formula');
     return data
     })()
     """#
@@ -198,6 +282,60 @@ func smoke(_ web: EquationView) {
         let f = try Formula.read(row[2])
         let data = try exportRTF(f, size: 12, classic: true)
         let latex = try readObject(data)
+        if ["corners false","special sample","script sample","double sample"].contains(row[0]) {
+          for classic in [true,false] {
+            let number = EquationNumber(chapter: 1, section: nil, index: 1, widthMM: 145,
+                                        separator: ".", brackets: "()", automatic: true)
+            let out = try exportRTF(f, size: 12, classic: classic, number: number)
+            let value = classic ? try readObject(out) : try ImportedEquation.richText(out)?.value
+            guard value == latex else { throw Issue("numbered \(latex) / \(value ?? "")") }
+            let stem = row[0].split(separator: " ")[0]
+            try out.write(to: URL(fileURLWithPath: ".build/seq-\(stem)-\(classic).rtf"))
+          }
+        }
+        if row[0].hasPrefix("math letter ") || row[0].hasPrefix("corners ") {
+          let expected = row[0].hasPrefix("corners ") ? "{\\text{\u{200b}}}_{2}^{3}X_{1}^{4}" : "\\text{\(row[0].last!)}"
+          let word = try exportRTF(f, size: 12, classic: false)
+          let back = try ImportedEquation.richText(word)?.value
+          guard latex == expected, back == latex else { throw Issue("\(latex) / \(back ?? "") vs \(expected)") }
+        }
+        if let expected = ["hat": #"\hat{e}"#, "hat selected": #"\hat{x}"#,
+                           "evaluate": #"\left.\frac{x^{2}}{2}\right|_{0}^{2}"#,
+                           "evaluate blank": #"\left.x\right|_{a}^{b}"#][row[0]] {
+          let word = try exportRTF(f, size: 12, classic: false)
+          let back = try ImportedEquation.richText(word)?.value
+          guard latex == expected, back == latex else { throw Issue("\(latex) / \(back ?? "")") }
+        }
+        if row[0].hasPrefix("pre ") || row[0] == "right custom" {
+          let word = try exportRTF(f, size: 12, classic: false)
+          let doc = String(decoding: word, as: UTF8.self)
+          let back = try ImportedEquation.richText(word)?.value
+          let anchor = "{\\text{\u{200b}}}"
+          let expected = ["pre both": anchor + "_{6}^{14}C", "pre low": anchor + "_{6}C",
+                          "pre high": anchor + "^{6}C", "pre charge": anchor + "_{6}^{14}C^{2}",
+                          "right custom": "x_{12}^{3}"]
+          guard latex == expected[row[0]], back == latex,
+            doc.contains(#"\msPre"#) == row[0].hasPrefix("pre ") else {
+              throw Issue("prescripts \(latex) vs \(back ?? "")")
+          }
+          if row[0] == "pre both" {
+            let body = try Data(f.mtef())
+            guard doc.contains(#"\msub\fs14 "#), doc.contains(#"\msup\fs18 "#),
+              body.starts(with: [3,0,29,1,0,11,1,8]),
+              body.range(of: Data([9,101] + word16(-224))) != nil else { throw Issue("script style") }
+          }
+        }
+        if row[0].hasPrefix("operator ") {
+          let word = try exportRTF(f, size: 12, classic: false)
+          let back = try ImportedEquation.richText(word)?.value
+          guard back == latex else { throw Issue("operation \(latex) vs \(back ?? "")") }
+          let expected = ["operator sumLimits": #"\sum\limits_{1}^{n}i"#,
+                          "operator productLimits": #"\prod\limits_{1}^{n}i"#,
+                          "operator overUnder": #"\overset{b}{\underset{a}{X}}"#,
+                          "operator limit": #"\lim\limits_{x→0}x"#]
+          if let ref = expected[row[0]], latex != ref { throw Issue("operator mismatch " + latex) }
+          if row[0] == "operator vmatrix" && !latex.contains(#"1&2&3\\4&5&6\\7&8&9"#) { throw Issue(latex) }
+        }
         if row[0].hasPrefix("local ") {
           let word = try exportRTF(f, size: 12, classic: false)
           let back = try ImportedEquation.richText(word)?.value

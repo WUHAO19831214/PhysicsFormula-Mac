@@ -30,7 +30,11 @@ struct Box {
 }
 final class Typesetter {
   let fonts: FontProfile
-  init(_ fonts: FontProfile = FontProfile()) { self.fonts = fonts }
+  let pointSize: CGFloat
+  init(_ fonts: FontProfile = FontProfile(), size: Int = 12) {
+    self.fonts = fonts
+    pointSize = CGFloat(size)
+  }
   private var cache = [String: Box]()
   func glyph(_ s: String, _ face: Face, _ local: InlineStyle? = nil) throws -> Box {
     if face == .space { return Box(width: 0.175) }
@@ -134,17 +138,23 @@ final class Typesetter {
           b.add(box, b.width)
         }
       }
-    case .script(let base, let low, let high):
+    case .script(let base, let low, let high, let pair):
       let a = try draw(base)
       let k: CGFloat = depth >= 4 ? 0.73 : 0.63
-      b.add(a, 0)
-      if let low {
-        let d = try draw(low)
-        b.add(d, a.width, max(0.19, max(a.bottom + 0.085, -d.top * k - 0.28)), k)
+      let lo = try low.map(draw), hi = try high.map(draw)
+      let kl = pair.low.points.map { CGFloat($0) / pointSize } ?? k
+      let kh = pair.high.points.map { CGFloat($0) / pointSize } ?? k
+      let wl = (lo?.width ?? 0) * kl, wh = (hi?.width ?? 0) * kh
+      let width = max(wl, wh), start = pair.left ? 0 : a.width
+      b.add(a, pair.left ? width + 0.045 : 0)
+      if let d = lo {
+        b.add(d, start + (width - wl) * pair.low.fraction,
+          max(0.19, max(a.bottom + 0.085, -d.top * kl - 0.28)), kl)
       }
-      if let high {
-        let d = try draw(high)
-        b.add(d, a.width + 0.038, min(-0.39, a.top + 0.25) - d.bottom * k, k)
+      if let d = hi {
+        let gap: CGFloat = pair.left ? 0 : 0.038
+        b.add(d, start + gap + (width - wh) * pair.high.fraction,
+          min(-0.39, a.top + 0.25) - d.bottom * kh, kh)
       }
     case .fraction(let num, let den):
       let n = try draw(num)
@@ -168,6 +178,24 @@ final class Typesetter {
       b.add(inner, b.width + 0.025)
       b.width += 0.04
       try side(r)
+    case .limits(let base, let low, let high):
+      let g = try draw(base), lo = try low.map(draw), hi = try high.map(draw)
+      var m: CGFloat = 1
+      if case .token(let op, _, _) = base, ["∑", "∏"].contains(op) { m = 1.35 }
+      let k: CGFloat = 0.64
+      let w = max(g.width * m, (lo?.width ?? 0) * k, (hi?.width ?? 0) * k)
+      b.add(g, (w - g.width * m) / 2, 0, m)
+      if let lo { b.add(lo, (w - lo.width * k) / 2, g.bottom * m + 0.1 - lo.top * k, k) }
+      if let hi { b.add(hi, (w - hi.width * k) / 2, g.top * m - 0.1 - hi.bottom * k, k) }
+      b.width = w + 0.12
+    case .hat(let x):
+      let inner = try draw(x)
+      b.add(inner, 0)
+      let half = min(0.27, max(0.15, inner.width * 0.35))
+      let mid = max(half, inner.width * 0.5 + 0.05)
+      let y = inner.top - 0.085
+      b.polygon([(mid - half, y), (mid - 0.027, y - 0.154), (mid + 0.027, y - 0.154),
+                 (mid + half, y), (mid + half - 0.066, y), (mid, y - 0.085), (mid - half + 0.066, y)])
     case .vector(let x):
       let inner = try draw(x)
       let w = max(0.67, inner.width)
@@ -192,6 +220,10 @@ final class Typesetter {
       b.add(inner, left + 0.69)
       b.bar(left + 0.57, y, b.width + 0.07)
     case .matrix(let rows):
+      let equations = rows.allSatisfy { row in
+        if row.count == 3, case .token("=", _, _) = row[1] { return true }
+        return false
+      }
       let boxes = try rows.map { try $0.map(draw) }
       let cols = boxes[0].indices.map { j in boxes.map { $0[j].width }.max()! }
       let asc = boxes.map { row in max(0.68, -row.map(\.top).min()!) }
@@ -202,9 +234,9 @@ final class Typesetter {
         var x: CGFloat = 0
         y += asc[i]
         for (j, g) in line.enumerated() {
-          let pad = j == 0 ? cols[j] - g.width : 0
+          let pad = equations ? (j == 0 ? cols[j] - g.width : 0) : (cols[j] - g.width) / 2
           b.add(g, x + pad, y)
-          x += cols[j] + 0.058
+          x += cols[j] + (equations ? 0.058 : 0.38)
         }
         y += desc[i] + 0.255
       }
@@ -222,7 +254,12 @@ struct Preview {
       for path in shape { for p in path { bounds = bounds.union(CGRect(origin: p, size: .zero)) } }
     }
     guard !bounds.isNull, bounds.width > 0, bounds.height > 0 else { throw Issue("请先输入公式") }
-    let rect = bounds.insetBy(dx: -0.028, dy: -0.027)
+    var rect = bounds.insetBy(dx: -0.028, dy: -0.027)
+    // Word rounds the inline object width independently of its WMF viewport.
+    // Allow an extra device pixel on the trailing side without changing height.
+    if size >= 11 { rect.size.width += max(1.2 / Double(size), 0.07) }
+    // Protect low scripts and limits from Word clipping the last device row.
+    if bounds.maxY > 0.1 { rect.size.height += 1.1 / Double(size) }
     guard rect.width * Double(size) < 470, rect.height < 18 else {
       throw Issue("公式过宽或过高，请减小字号或分段插入")
     }
@@ -270,10 +307,10 @@ struct Preview {
   }
 
   func embed(_ data: Bytes) -> String {
-    let tw = Int((width * 20).rounded())
-    let th = Int((height * 20).rounded())
-    let mw = Int((width * 2540 / 72).rounded())
-    let mh = Int((height * 2540 / 72).rounded())
+    let tw = Int(ceil(width * 20))
+    let th = Int(ceil(height * 20))
+    let mw = Int(ceil(width * 2540 / 72))
+    let mh = Int(ceil(height * 2540 / 72))
     var bytes = ints(0x501, 2) + label("Equation.DSMT4") + ints(0, 0, data.count)
     bytes += data
     bytes += ints(0x501, 5) + label("METAFILEPICT")
@@ -288,13 +325,17 @@ struct Preview {
       + #"{\*\objdata \#(bytes.hex)}{\result{\pict\picw\#(mw)\pich\#(mh)\picwgoal\#(tw)\pichgoal\#(th)\wmetafile8 \#(wmf.hex)}}}}"#
   }
 }
-func exportRTF(_ formula: Formula, size: Int, classic: Bool, fonts: FontProfile = FontProfile())
+func exportRTF(_ formula: Formula, size: Int, classic: Bool, fonts: FontProfile = FontProfile(),
+  number: EquationNumber? = nil)
   throws -> Data
 {
-  if !classic { return rtf(#"{\mmath{\*\moMath \#(formula.word(fonts))}}"#, size, fonts) }
+  func finish(_ content: String) throws -> Data {
+    rtf(try number?.wrap(content) ?? content, size, fonts)
+  }
+  if !classic { return try finish(#"{\mmath{\*\moMath \#(formula.word(fonts))}}"#) }
   let blob = try storage(formula.native(size, fonts))
-  let preview = try Preview(Typesetter(fonts).layout(formula), size)
+  let preview = try Preview(Typesetter(fonts, size: size).layout(formula), size)
   // Word carries the final run's baseline into text typed after a paste.
   // End with a zero-width normal-baseline run. The OLE payload is unchanged.
-  return rtf(preview.embed(blob) + #"{\dn0\u8288?}"#, size, fonts)
+  return try finish(preview.embed(blob) + #"{\dn0\u8288?}"#)
 }

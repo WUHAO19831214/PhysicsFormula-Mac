@@ -107,3 +107,47 @@ input[type=checkbox]{accent-color:var(--fill);cursor:pointer}
 .style button.active{background:var(--on);font-weight:600;color:var(--accent)}
 #fontHint{padding:9px 3px 12px}
 @media(max-height:409px){.fontrow{padding:4px 13px}#fontRows{margin-top:8px}#fontHint{padding:7px 3px}}
+#scriptTools{display:flex;align-items:center;gap:3px;margin-left:12px;border-left:1px solid var(--line);padding-left:9px;font-size:12px}
+#scriptTools select{padding:2px 5px;background:var(--bg);height:24px}
+#scriptTools button{padding:2px 6px;height:24px;color:var(--muted);border-radius:5px}
+#scriptTools [data-align]{display:flex;flex-direction:column;justify-content:center;gap:2px}
+#scriptTools [data-align] span{width:14px;height:1.5px;background:currentColor;border-radius:1px}
+#scriptTools [data-align] span:nth-child(even){width:9px}
+#scriptTools [aria-pressed=true]{background:var(--on);color:var(--accent)}
+#scriptTools [data-align=left]{align-items:flex-start}
+#scriptTools [data-align=right]{align-items:flex-end}
+#scriptTools [data-align=center]{align-items:center}
+#toolTray{position:relative}
+#symbols #orderButton{font:600 12px -apple-system;color:var(--accent);background:var(--on)}
+#symbols.arranging #orderButton{background:var(--fill);color:white}
+#symbols.arranging [data-tool]{cursor:grab;border:1px dashed var(--accent)}
+#symbols.arranging .moving{opacity:.28;background:var(--on)}
+#symbols .toolGhost{position:fixed;pointer-events:none;z-index:20;transform:scale(1.1);box-shadow:0 5px 14px #102d4033}
+#orderMenu{position:absolute;right:0;top:calc(100% - 6px);z-index:9;background:var(--paper);border:1px solid var(--line);border-radius:10px;padding:4px;box-shadow:0 6px 22px #17284226}
+#orderMenu button{display:block;width:100%;text-align:left;padding:7px 12px}
+#orderMenu button:hover{background:var(--on);color:var(--accent)}
+.bigOp{display:flex;flex-direction:column;align-items:center;line-height:15px;font-size:16px}
+.bigOp small{font-size:9px;line-height:8px;color:var(--accent)}
+.gridIcon{font:15px -apple-system;color:var(--accent)}
+#gridPanel{position:absolute;inset:0;background:var(--paper);z-index:2;display:flex;align-items:center;justify-content:center;gap:12px;border-radius:10px}
+#gridPanel select{background:var(--bg);padding:6px 9px;border:1px solid var(--line)}
+/* Additional tools keep the two-row palette at the minimum panel width. */
+nav{gap:13px}
+@media(max-width:660px){nav{gap:8px}nav button{padding-inline:1px}}
+#symbols .mathLetter{font-family:"Cambria Math","STIX Two Math","STIXGeneral",serif}
+#number{font-size:12px;color:var(--accent);font-weight:550}
+#numberPanel{overflow:auto}
+#numberMode{font-size:12px;color:var(--muted)}
+#numberLine{flex:1;min-height:64px;border-radius:11px;background:var(--on);display:grid;grid-template-columns:22% 56% 22%;grid-template-rows:minmax(0,1fr);align-items:center;justify-items:center;padding:6px 18px}
+#numberSample,#numberFallback{grid-area:1/2;fill:currentColor;fill-rule:evenodd;max-height:100%;max-width:100%}
+#numberLabel{grid-area:1/3;justify-self:end;font:20px "Times New Roman",serif;white-space:nowrap}
+#numberFields{background:var(--paper);margin:12px 0 8px;border:1px solid var(--line);border-radius:11px}
+#numberFields>div,#numberFields label{display:flex;align-items:center;gap:9px}
+#numberFields>div{padding:9px 16px;gap:22px;min-height:50px}
+#numberFields>div+div{border-top:1px solid var(--line)}
+#numberFields strong{font-weight:550;min-width:70px}
+#numberFields input,#numberFields select{padding:5px 7px;border:1px solid var(--line);border-radius:6px;background:var(--bg)}
+#numberFields input{width:80px}
+#numberFields input:invalid{border-color:#ce5a29}
+#numberCopy:disabled{opacity:.45;cursor:default}
+#numberHint{min-height:36px;color:var(--muted);font-size:12px;line-height:1.5}

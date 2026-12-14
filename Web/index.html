@@ -16,8 +16,10 @@
   <div class="grow"></div>
   <select id="fonts" title="选中字符后更改字体，或打开默认字体设置" aria-label="选区字体"></select>
   <label class="size" title="整条公式的插入字号，建议与 Word 正文一致"><select id="size" aria-label="插入字号"></select></label>
-  <button class="icon" id="settings" title="查看和修改快捷键" aria-label="快捷键设置"><svg viewBox="0 0 24 24"><rect x="2" y="5" width="20" height="14" rx="3"/><path d="M6 9h.2m3.8 0h.2m3.8 0h.2m3.8 0h.2M6 12h.2m3.8 0h.2m3.8 0h.2m3.8 0h.2M8 15h8"/></svg></button>
-  <button id="collapse" aria-label="折叠为置顶小条" title="折叠为可拖动的置顶小条"><svg viewBox="0 0 20 20"><path d="M4 5h12M5 14l5-5 5 5"/></svg>折叠</button>
+  <button class="icon" id="settings" title="设置" aria-label="设置" aria-haspopup="menu">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 2h4l.6 2.5 2 .9 2.3-1.2 2.8 2.9-1.2 2.3.9 2 2.5.6v4l-2.5.6-.9 2 1.2 2.3-2.8 2.9-2.3-1.2-2 .9L14 26h-4l-.6-2.5-2-.9-2.3 1.2-2.8-2.9 1.2-2.3-.9-2L.1 16v-4l2.5-.6.9-2-1.2-2.3 2.8-2.9 2.3 1.2 2-.9Z" transform="translate(2 .333) scale(.8333)"/><circle cx="12" cy="12" r="3.5"/></svg>
+  </button>
+  <button id="collapse" aria-label="折叠为置顶小条" title="折叠为置顶小条 · 右击打开设置"><svg viewBox="0 0 20 20"><path d="M4 5h12M5 14l5-5 5 5"/></svg>折叠</button>
 </header>
 <main>
  <div class="ribbon">
@@ -30,23 +32,64 @@
    <button id="autoStyle" aria-label="清除选区格式" title="清除选区格式，恢复自动字体"><svg viewBox="0 0 24 24"><path d="m4 16 9-12 7 5-9 11H9zM8 11l7 5M10 20h10"/></svg></button>
   </div>
  </div>
- <div id="symbols"></div>
+ <div id="toolTray">
+  <div id="symbols"></div>
+  <div id="orderMenu" role="menu" hidden>
+   <button role="menuitem" id="arrange">调整常用顺序</button>
+   <button role="menuitem" id="resetOrder">恢复默认顺序</button>
+  </div>
+ </div>
  <section id="paper">
-  <div class="editbar"><span id="mode">数学</span><div class="grow"></div>
+  <div class="editbar"><span id="mode">数学</span>
+  <div id="scriptTools" hidden role="group" aria-label="上下标排版">
+    <select id="scriptPart" aria-label="调整上标或下标"><option value="superscript">上标</option><option value="subscript">下标</option></select>
+    <select id="scriptPt" aria-label="标注字号" title="只调整当前上标或下标"></select>
+    <button data-align="left" aria-label="左对齐" title="左对齐"></button>
+    <button data-align="center" aria-label="居中" title="居中"></button>
+    <button data-align="right" aria-label="右对齐" title="右对齐"></button>
+    <button id="scriptReset" title="恢复当前标注的默认字号和对齐">自动</button>
+  </div><div class="grow"></div>
   <button class="icon" id="undo" title="撤销 ⌘Z" aria-label="撤销"><svg viewBox="0 0 24 24"><path d="M8 4 3 9l5 5M3 9h11a6 6 0 0 1 0 12H9"/></svg></button>
   <button class="icon" id="redo" title="重做 ⇧⌘Z" aria-label="重做"><svg viewBox="0 0 24 24"><path d="m16 4 5 5-5 5m5-5H10a6 6 0 0 0 0 12h5"/></svg></button>
   <button class="icon" id="clear" title="清空公式" aria-label="清空"><svg viewBox="0 0 24 24"><path d="M3 6h18M9 3h6M5 6l1 15h12l1-15M10 10v7m4-7v7"/></svg></button>
   </div>
   <div id="mathArea"><math-field id="mf" math-virtual-keyboard-policy="manual" aria-label="公式编辑区"></math-field><div id="hint">输入公式，或将 Word 中的单个公式拖到这里</div></div>
+  <div id="gridPanel" hidden role="group" aria-label="矩阵与行列式设置">
+   <select aria-label="矩阵类型" id="gridKind"><option value="pmatrix">圆括号矩阵</option><option value="bmatrix">方括号矩阵</option><option value="matrix">无括号矩阵</option><option value="vmatrix">行列式</option></select>
+   <label>行 <select id="gridRows"></select></label><span>×</span><label>列 <select id="gridCols"></select></label>
+   <button id="gridCancel">取消</button><button id="gridInsert" class="primary">插入</button>
+  </div>
   <div id="dropHint" hidden>松开鼠标，读入一个公式</div>
   <div id="supplement" hidden><label id="supLabel" for="plain">中文下标</label><input id="plain" autocomplete="off" placeholder="输入后按回车确认"><button id="confirm">确定</button><button id="cancel">取消</button></div>
  </section>
 </main>
 <footer>
   <span id="status" role="status"></span><div class="grow"></div>
+  <button id="number" title="单独复制带右侧编号的独立公式行">编号</button>
   <button id="import" title="在 Word 单击选中一个公式，按 ⌘C 后点这里。也可以在公式区按 ⌘V 或直接拖入。">从 Word 读入</button>
   <button id="submit" class="primary"><span id="action">复制公式</span><kbd></kbd></button>
 </footer>
+<aside id="numberPanel" hidden aria-labelledby="numberTitle">
+ <div class="prefHead"><h1 id="numberTitle">公式编号</h1><span id="numberMode"></span><div class="grow"></div>
+  <button id="numberCancel">取消</button><button class="primary" id="numberCopy">复制带编号公式</button>
+ </div>
+ <div id="numberLine"><svg id="numberSample" xmlns="http://www.w3.org/2000/svg" aria-label="公式预览"></svg><span id="numberFallback">当前公式</span><output id="numberLabel"></output></div>
+ <div id="numberFields">
+  <div><strong>编号方式</strong>
+   <select id="numKind" aria-label="编号方式"><option value="seq">Word 自动编号</option><option value="fixed">固定编号</option></select>
+   <label><span id="indexLabel">预览序号</span><input id="numIndex" type="number" min="1" max="9999" value="1" required></label>
+  </div>
+  <div><strong>章节前缀</strong><label>章<input id="numChapter" type="number" min="1" max="999" placeholder="不显示"></label>
+   <label>节<input id="numSection" type="number" min="1" max="999" placeholder="不显示"></label>
+   <label>分隔<select id="numSep"><option>.</option><option>-</option></select></label>
+  </div>
+  <div><strong>独行排版</strong>
+   <label>括号<select id="numBrackets"><option value="()">半角 ( )</option><option value="（）">全角（ ）</option><option value="[]">方括号 [ ]</option><option value="">无</option></select></label>
+   <label>正文宽度<input id="numWidth" type="number" min="8" max="22" step="0.1" value="14.5" required>厘米</label>
+  </div>
+ </div>
+ <div id="numberHint" role="status"></div>
+</aside>
 <aside id="fontPanel" hidden>
   <div class="prefHead"><h1>默认字体设置</h1><div class="grow"></div><button id="resetFonts">恢复初始值</button><button id="cancelFonts">取消</button><button id="applyFonts" class="primary">应用</button></div>
   <div id="preview"><button id="switchPreview" title="切换当前公式与示例"></button><svg id="sample" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="字体效果预览"></svg></div>

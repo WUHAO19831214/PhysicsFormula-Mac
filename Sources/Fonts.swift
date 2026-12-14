@@ -22,7 +22,13 @@ struct InlineStyle: Equatable {
     guard let i = Self.families.firstIndex(of: family), (0...3).contains(flags) else { return nil }
     id = i * 4 + flags
   }
-  var letter: LetterStyle { LetterStyle(Self.families[id / 4], id & 2 != 0) }
+  // Export-only face. Keep existing inline IDs and older RTF font signatures stable.
+  private init(mathFace: Void) { id = Self.families.count * 4 }
+  static let mathFace = InlineStyle(mathFace: ())
+  var letter: LetterStyle {
+    if self == Self.mathFace { return LetterStyle("Cambria Math") }
+    return LetterStyle(Self.families[id / 4], id & 2 != 0)
+  }
   var bold: Bool { id & 1 != 0 }
   var marker: String { String(format: "#1a2b%02x", id) }
 }
@@ -41,6 +47,7 @@ struct FontProfile: Codable, Equatable {
     else { throw Issue("字体设置无效，请重新选择") }
   }
   func style(_ ch: String, _ face: Face) -> LetterStyle {
+    if mathLetters.contains(ch) { return LetterStyle("Cambria Math") }
     switch face {
     case .variable: return ch == "v" ? velocity : variable
     case .chinese: return chinese
@@ -50,6 +57,7 @@ struct FontProfile: Codable, Equatable {
     }
   }
   func index(_ ch: String, _ face: Face) -> Int {
+    if mathLetters.contains(ch) { return 1 }
     switch face {
     case .variable: return ch == "v" ? 3 : 0
     case .chinese: return 2
@@ -88,6 +96,7 @@ enum FontLibrary {
     let name: String
     switch s.family {
     case "Book Antiqua": name = "Book Antiqua" + (bold ? " Bold" : "") + (s.italic ? " Italic" : "") + ".ttf"
+    case "Cambria Math": name = "Cambria.ttc"
     case "SimSun": name = "Simsun.ttc"
     case "KaiTi": name = "Kaiti.ttf"
     case "FangSong": name = "Fangsong.ttf"
